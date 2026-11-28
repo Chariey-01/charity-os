@@ -206,7 +206,7 @@ How the statuses are used:
 
 | Suite | Result |
 |---|---|
-| Backend `pytest` (PostgreSQL 16) | see the PR description for the final count (647 before this pass) |
+| Backend `pytest` (PostgreSQL 16) | **753 passed** on the merged head (647 before this pass; 106 new) |
 | Backend `ruff check`, `makemigrations --check`, `check` | clean |
 | Frontend `vitest` / `tsc -b` / `eslint` / `vite build` | 123 passed (116 before) / clean / clean / built |
 | Cloudflare Worker `npm test` | 24 passed |
