@@ -4,16 +4,19 @@
 
 | Area | Where in the app | Docs |
 |---|---|---|
-| My Vision (aspirations, manifestations, who I am becoming; revisions kept; realised only with evidence or confirmation) | Plan → My Vision | |
-| Goals and milestones (measurable or milestone-based, check-ins, overdue/at-risk, history, carry-forward) | Plan → Goals | |
-| Roadmaps (stages, criteria, resources, notes; AI Engineering template; pause/resume) | Plan → Roadmaps | [personal-roadmaps.md](docs/personal-roadmaps.md) |
-| Projects (separate workspaces, board, milestones, notes, activity) | Plan → Projects | |
-| Challenges (30/90/96/365/custom; pause, resume, complete) | Plan → Challenges | |
-| Tasks, backlog, checklists, schedule, focus, daily plan (max three primary outcomes) | Today, Tasks, Schedule | [scheduler-design.md](docs/scheduler-design.md) |
+| My Vision (aspirations, manifestations, who I am becoming; uploaded pictures and supporting links; intention journal; movement from linked goals; revisions kept; realised only with evidence or confirmation) | Plan → My Vision | |
+| Goals and milestones (short/medium/long term, priority, review cadence and goal reviews, dependencies, evidence including photos and documents, check-ins, revision history, pause/complete/abandon, year-end carry-forward) | Plan → Goals | |
+| Roadmaps (stages, topics, items, criteria, resources; competency assessments with history; learning notes; portfolio projects; paste an outline for any subject; AI Engineering template) | Plan → Roadmaps | [personal-roadmaps.md](docs/personal-roadmaps.md) |
+| Projects (separate workspaces: objectives, board/list/timeline, milestones, resources and files, decision log, reviews, focus time, activity) | Plan → Projects | |
+| Challenges (30/90/96/365/custom; daily check-ins; pause with reason and resume with the end date extended; milestones; reflections) and group challenges | Plan → Challenges, Me → Community | |
+| Weekly planning (focus, capacity, up to five outcomes) and reviews (monthly, quarterly, six-month, annual, goal, project, challenge) with a facts snapshot and kept revisions | Plan → This week / Reviews | |
+| Tasks: backlog, checklists, subtasks, waits-for dependencies, repeating tasks (each occurrence kept), time tracked and logged afterwards, evidence; schedule, focus, daily plan (max three primary outcomes) | Today, Tasks, Schedule | [scheduler-design.md](docs/scheduler-design.md) |
+| Health and habits (habits and routines with consistency that never counts paused days, sleep, exercise, food, water, reading) kept separate from productivity | Me → Health and habits | |
 | My Journey (calendar-year chapters, permanent dated record, journal, year-end review) | Me → My Journey | |
-| Insights (this week, direction, trends over 7 days to all time) | Me → Insights | |
-| Phone reminders (Web Push), snooze, Google Calendar feed | Me → Reminders and calendar | [reminders-and-notifications.md](docs/reminders-and-notifications.md) |
-| Private beta: invite sign-up, reset links, feedback, accountability partners | Me → Beta admin / Accountability | [private-beta.md](docs/private-beta.md) |
+| Insights (this week, direction with blockers, trends, period comparisons with the previous period and last year, lifetime by year, learning competency) | Me → Insights | |
+| Phone reminders (Web Push), snooze, reflection and monthly review reminders; private `.ics` feed; two-way Google Calendar sync (needs the owner's Google OAuth client) | Me → Reminders and calendar | [reminders-and-notifications.md](docs/reminders-and-notifications.md), [calendar-integration.md](docs/calendar-integration.md) |
+| Optional community: accountability partners, shared snapshots, kudos, comments, activity feed, group challenges, in-app inbox; strictly private by default | Me → Community / Accountability partners | [private-beta.md](docs/private-beta.md) |
+| Private beta: invite sign-up, reset links, feedback | Me → Beta admin | [private-beta.md](docs/private-beta.md) |
 | Android: installable PWA and a signed TWA APK | | [android-app.md](docs/android-app.md) |
 | Deployment ($0: Cloudflare Worker + Vercel + Neon) | | [cloudflare-deployment.md](docs/operations/cloudflare-deployment.md) |
 
@@ -93,8 +96,11 @@ Nothing is deployed yet. Deploying, the first account, Android installation, bac
 
 ## Reminders and installation
 
-Install from the browser menu (Android/desktop Chrome offers an **Install app** button under Profile; on iOS use Share → Add to Home Screen). Reminders (before an activity, at its start, daily planning, weekly review) are configured under Profile → Reminders. They fire **only while CharityOS is open or briefly backgrounded**; a PWA cannot wake itself without Web Push, which is not implemented. With notification permission they appear as system notifications, otherwise as in-app messages.
+Install from Chrome's menu (**Install app**) or the signed Android APK ([docs/android-app.md](docs/android-app.md)). Reminders are sent by the server through Web Push, so they arrive while CharityOS is closed; Android may delay them in battery saver and they are not alarms. Details: [docs/reminders-and-notifications.md](docs/reminders-and-notifications.md).
 
-## Deliberate v0.1 limits
+## Current limits (28 Nov 2026)
 
-No JWT, social auth, self-service password reset, recurrence (including repeating schedule entries), background push reminders, drag-and-drop calendar moves, Google Calendar sync, offline timer mutation, uploads/object storage, wearables, calorie counting, AI coach, social/team features, payments, immutable report snapshots, or composite score. See [the implementation report](docs/v0.1-implementation-report.md) and [API contract](docs/api-contract.md).
+- Not deployed yet; real-phone and real-Google checks are pending (see [the completion report](docs/reports/CHARITYOS-COMPLETION-ACCEPTANCE-MATRIX.md)).
+- Two-way Google Calendar sync needs the owner's Google OAuth client; until then the read-only `.ics` link is offered.
+- Files are stored in PostgreSQL with a 4 MB per-file and 100 MB per-person limit (the free hosting has no object store).
+- No email delivery (reset links are shared by the beta admin), no payments, no AI coach, no wearables, no leaderboards and no composite productivity score, by design.

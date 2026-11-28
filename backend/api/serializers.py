@@ -121,10 +121,34 @@ def serializer_for(model, fields="__all__", read_only=()):
     return type(f"{model.__name__}Serializer", (OwnedModelSerializer,), {"Meta": meta})
 
 
+def _user_today(user):
+    from django.utils import timezone as dj_timezone
+
+    return dj_timezone.localtime(dj_timezone.now(), ZoneInfo(user.timezone)).date()
+
+
 class ChallengeSerializer(serializer_for(Challenge)):
     @transaction.atomic
     def update(self, instance, validated_data):
+        from challenges import services as challenge_services
+
         previous = instance.status
+        target = validated_data.get("status", previous)
+        user = self.context["request"].user
+        if target != previous and (target == "paused" or previous == "paused"):
+            # Pausing and resuming keep dated intervals (challenges/services.py).
+            validated_data.pop("status")
+            instance = super().update(instance, validated_data)
+            today = self.context.get("today") or _user_today(user)
+            if target == "paused":
+                return challenge_services.pause(user=user, challenge=instance, today=today)
+            instance = challenge_services.resume(
+                user=user, challenge=instance, today=today, extend=False
+            )
+            if target == "active":
+                return instance
+            previous = instance.status
+            validated_data = {"status": target}
         challenge = super().update(instance, validated_data)
         if challenge.status != previous:
             from growth.services import record
@@ -186,13 +210,42 @@ class TaskSerializer(OwnedModelSerializer):
 
     status = serializers.CharField(required=False)
     legacy_status = serializers.SerializerMethodField()
+    subtasks_total = serializers.SerializerMethodField()
+    subtasks_done = serializers.SerializerMethodField()
+    waiting_on = serializers.SerializerMethodField()
     # transition_task sets these after validation and enforces their rules.
-    constraint_exclude = ("status", "completed_at", "cancelled_at")
+    constraint_exclude = ("status", "completed_at", "cancelled_at", "series_id")
 
     class Meta:
         model = Task
         fields = "__all__"
-        read_only_fields = ("user", "completed_at", "cancelled_at")
+        read_only_fields = ("user", "completed_at", "cancelled_at", "series_id", "occurrence")
+
+    def _count(self, obj, name, compute):
+        value = getattr(obj, name, None)
+        return compute() if value is None else value
+
+    def get_subtasks_total(self, obj):
+        return self._count(
+            obj, "n_subtasks", lambda: obj.subtasks.filter(archived_at__isnull=True).count()
+        )
+
+    def get_subtasks_done(self, obj):
+        return self._count(
+            obj,
+            "n_subtasks_done",
+            lambda: obj.subtasks.filter(archived_at__isnull=True, status="done").count(),
+        )
+
+    def get_waiting_on(self, obj):
+        """Open tasks this one waits for."""
+        return self._count(
+            obj,
+            "n_waiting_on",
+            lambda: obj.dependencies.filter(
+                blocked_by__status__in=Task.OPEN_STATUSES, blocked_by__archived_at__isnull=True
+            ).count(),
+        )
 
     LEGACY_OUTPUT = {"done": "completed", "cancelled": "skipped"}
 
@@ -240,6 +293,26 @@ class TaskSerializer(OwnedModelSerializer):
                     )
                 if parent is not None and current is None:
                     attrs[field] = parent
+        from planning.recurrence import validate_parent, validate_rule
+
+        parent = merged("parent")
+        try:
+            validate_parent(task=self.instance, parent=parent)
+            validate_rule(
+                repeat=merged("repeat") or "",
+                interval=merged("repeat_interval"),
+                weekdays=merged("repeat_weekdays"),
+                due_date=merged("due_date"),
+                until=merged("repeat_until"),
+                parent=parent,
+            )
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError(exc.message_dict) from exc
+        if self.instance is None and parent is not None:
+            # A new subtask sits where its parent sits unless told otherwise.
+            for field in ("project", "goal", "area"):
+                if field not in attrs and getattr(parent, field) is not None:
+                    attrs[field] = getattr(parent, field)
         return attrs
 
     def validate_status(self, value):
@@ -250,9 +323,11 @@ class TaskSerializer(OwnedModelSerializer):
 
     @transaction.atomic
     def create(self, validated_data):
+        from planning.recurrence import ensure_series
+
         status = validated_data.pop("status", Task.Status.TODO)
         open_status = status if status in Task.OPEN_STATUSES else Task.Status.TODO
-        task = super().create({**validated_data, "status": open_status})
+        task = ensure_series(super().create({**validated_data, "status": open_status}))
         if status != open_status:
             task = transition_task(
                 user=self.context["request"].user, task=task, target=status
@@ -261,9 +336,11 @@ class TaskSerializer(OwnedModelSerializer):
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        from planning.recurrence import ensure_series
+
         status = validated_data.pop("status", None)
         previous_due = instance.due_date
-        task = super().update(instance, validated_data)
+        task = ensure_series(super().update(instance, validated_data))
         record_due_change(
             user=self.context["request"].user, task=task, previous=previous_due
         )
@@ -411,6 +488,15 @@ class FocusSessionSerializer(OwnedModelSerializer):
 
 
 class EvidenceSerializer(OwnedModelSerializer):
+    attachment_url = serializers.SerializerMethodField()
+    attachment_name = serializers.SerializerMethodField()
+
+    def get_attachment_url(self, obj):
+        return f"/api/v1/attachments/{obj.attachment_id}/content" if obj.attachment_id else None
+
+    def get_attachment_name(self, obj):
+        return obj.attachment.filename if obj.attachment_id else None
+
     class Meta:
         model = Evidence
         fields = "__all__"
@@ -427,6 +513,27 @@ class EvidenceSerializer(OwnedModelSerializer):
             return getattr(self.instance, field) if self.instance else ""
 
         kind, url, note = merged("kind"), merged("url") or "", merged("text") or ""
+        attachment = merged("attachment") or None
+        if kind in ("image", "file"):
+            if attachment is None:
+                raise serializers.ValidationError(
+                    {"attachment": "Upload the photo or document first."}
+                )
+            if kind == "image" and attachment.kind != "image":
+                raise serializers.ValidationError(
+                    {"attachment": "Image evidence needs a picture (PNG, JPEG or WebP)."}
+                )
+        elif attachment is not None:
+            raise serializers.ValidationError(
+                {"attachment": "Only image or file evidence carries an upload."}
+            )
+        if self.instance is not None:
+            parents = ("task", "session", "roadmap_node", "accomplishment", "goal", "milestone")
+            for field in parents:
+                if field in attrs and attrs[field] != getattr(self.instance, field):
+                    raise serializers.ValidationError(
+                        {field: "Evidence stays with the record it proves."}
+                    )
         if kind == "note" and not note.strip():
             raise serializers.ValidationError({"text": "A note requires text."})
         if kind in ("url", "github"):

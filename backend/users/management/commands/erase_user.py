@@ -43,10 +43,42 @@ def _owners(obj, user_model):
         return {obj.sender_id, obj.partnership.owner_id, obj.partnership.partner_id}
     if label == "community.BetaInvite":
         return {obj.created_by_id}
+    # Sharing: a post is its author's; a comment or kudos on it belongs to the
+    # person who wrote it and to the post's author.
+    if label == "community.Post":
+        return {obj.author_id}
+    if label == "community.Comment":
+        return {obj.author_id, obj.post.author_id}
+    if label == "community.Kudos":
+        return {obj.user_id, obj.post.author_id}
+    # Owned through a parent that has the user column.
+    if label == "attachments.AttachmentBlob":
+        return {obj.attachment.user_id}
+    if label == "community.GroupCheckIn":
+        return {obj.user_id}
     return {getattr(obj, "user_id", None)}
 
 
-TWO_PARTY = {"community.Partnership", "community.Cheer", "community.BetaInvite"}
+TWO_PARTY = {
+    "community.Partnership",
+    "community.Cheer",
+    "community.BetaInvite",
+    "community.Post",
+    "community.Comment",
+    "community.Kudos",
+    "attachments.AttachmentBlob",
+}
+
+# References to the erased person inside other people's records that are
+# cleared (SET NULL) rather than deleted: the organiser of a group others still
+# take part in, who invited a member, who caused a notification. Clearing them
+# removes the erased person from those records without deleting anyone else's
+# data. Any other field update still refuses the erasure.
+ANONYMISED_REFERENCES = {
+    "community.GroupChallenge.created_by",
+    "community.GroupMember.invited_by",
+    "community.Notification.actor",
+}
 
 # Auto-created many-to-many link tables of two-party records: a link row goes
 # when either side is erased (a shared goal, or the partnership itself).
@@ -99,8 +131,17 @@ def erasure_plan(user):
             if pk not in rows[model._meta.label] and owner != user.pk and not linked:
                 foreign[model._meta.label] += 1
             rows[model._meta.label].add(pk)
-    if collector.field_updates:
-        foreign["(field updates)"] += 1
+    for (field, _value), batches in collector.field_updates.items():
+        label = f"{field.model._meta.label}.{field.name}"
+        changed = 0
+        for batch in batches:
+            changed += (
+                batch.count()
+                if hasattr(batch, "count") and not isinstance(batch, (list, tuple, set))
+                else len(batch)
+            )
+        if changed and label not in ANONYMISED_REFERENCES:
+            foreign[f"(field updates) {label}"] += changed
     foreign = {label: count for label, count in foreign.items() if count}
     if foreign:
         raise CommandError(

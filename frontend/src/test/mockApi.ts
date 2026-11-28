@@ -167,6 +167,26 @@ export function mockApi(routes: Record<string, Handler> = {}) {
     "/sessions/active": undefined,
     "/schedule/day": day(),
     "/progress": progress(),
+    // Shapes of the planning, habit and review endpoints when nothing exists yet.
+    "/daily-plans/today": { plan: { id: "plan1", local_date: TODAY }, challenge: null, capacity: null, items: [], tasks: [] },
+    "/weekly-plans/current": { id: "w1", week_start_date: "2026-11-23", week_end_date: "2026-11-29", focus: "", notes: "", capacity_hours: null, outcomes: [] },
+    "/habits/today": { date: TODAY, routines: [], habits: [] },
+    "/reviews/due": { periods: [], goals: [] },
+    "/notifications/unread": { unread: 0 },
+    "/notifications": { unread: 0, items: [] },
+    "/calendar/google": {
+      configured: false,
+      connected: false,
+      status: null,
+      google_email: "",
+      import_new_events: true,
+      last_sync_at: null,
+      last_error: "",
+      pending: 0,
+      errors: 0,
+      conflicts: [],
+      pull_minutes: 60,
+    },
     ...routes,
   };
   const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {

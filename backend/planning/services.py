@@ -138,6 +138,11 @@ def transition_task(*, user, task, target, reason=""):
     previous = task.status
     if previous == target:
         return task
+    from .recurrence import clear_way_for_reopen, spawn_next
+
+    reopening = previous not in Task.OPEN_STATUSES and target in Task.OPEN_STATUSES
+    if reopening:
+        clear_way_for_reopen(user=user, task=task)
     now = timezone.now()
     task.status = target
     task.completed_at = now if target == Task.Status.DONE else None
@@ -163,6 +168,14 @@ def transition_task(*, user, task, target, reason=""):
         task=task,
         snapshot=snapshot,
     )
+    if previous in Task.OPEN_STATUSES and target not in Task.OPEN_STATUSES:
+        from zoneinfo import ZoneInfo
+
+        spawn_next(
+            user=user,
+            task=task,
+            today=timezone.localtime(now, ZoneInfo(user.timezone)).date(),
+        )
     return task
 
 

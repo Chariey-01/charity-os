@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { GoogleCalendarPanel, MorePreferences } from "./GoogleCalendarPanel";
 
 import { useApp } from "../../app/context";
 import type { Route } from "../../app/router";
@@ -70,8 +71,8 @@ export function RemindersScreen({ route }: { route: Route }) {
     <section className="screen" aria-labelledby="reminders-title">
       <ScreenHead
         eyebrow="Me · Reminders"
-        title="Reminders"
-        lead="Sent by the server, so they reach your phone even when CharityOS is closed."
+        title="Reminders and calendar"
+        lead="Sent by the server, so they reach your phone even when CharityOS is closed. Your plan can also live in Google Calendar."
         back={{ href: "#/me", label: "Me" }}
         action={
           <button type="button" className="button small" onClick={() => setEditing("new")}>
@@ -80,6 +81,8 @@ export function RemindersScreen({ route }: { route: Route }) {
         }
       />
       <NotificationsPanel />
+      <MorePreferences />
+      <GoogleCalendarPanel route={route} />
       <section aria-labelledby="list-title">
         <h2 id="list-title" className="section-title">Your reminders</h2>
         {reminders.error ? (
@@ -243,7 +246,7 @@ function CalendarPanel() {
   return (
     <section className="panel" aria-labelledby="calendar-title">
       <h2 id="calendar-title" className="panel-title">
-        <Icon name="schedule" size={20} /> See your plan in Google Calendar
+        <Icon name="schedule" size={20} /> Private calendar link (read-only)
       </h2>
       <p className="muted small">A private, read-only calendar of your scheduled activities, due dates, milestones and goal targets. No Google permission is needed: your calendar app fetches the link itself, about every few hours.</p>
       {url ? (

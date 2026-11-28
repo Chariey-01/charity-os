@@ -1,6 +1,6 @@
 import { Icon, ProgressLine, ScreenHead } from "../../components/ui";
 import { useResource } from "../../lib/useResource";
-import type { Challenge, Goal, Project, Roadmap, VisionItem } from "../../lib/types";
+import type { Challenge, Goal, Project, Roadmap, VisionItem, WeeklyPlan } from "../../lib/types";
 
 const Pending = () => <span className="skeleton inline" aria-label="Loading" />;
 
@@ -11,6 +11,10 @@ export function PlanScreen() {
   const projects = useResource<Project[]>("/projects");
   const roadmaps = useResource<Roadmap[]>("/roadmaps");
   const primary = useResource<Challenge | null>("/challenges/primary");
+  const week = useResource<WeeklyPlan>("/weekly-plans/current");
+  const due = useResource<{ periods: { kind: string; label: string }[]; goals: { id: string; title: string }[] }>("/reviews/due");
+  const outcomes = (Array.isArray(week.data?.outcomes) ? week.data!.outcomes : []).filter((o) => o.status !== "dropped");
+  const reviewsDue = (due.data?.periods?.length ?? 0) + (due.data?.goals?.length ?? 0);
 
   const statement = vision.data?.find((item) => item.kind === "vision" && item.status === "active");
   const activeProjects = (projects.data ?? []).filter((p) => ["active", "planning", "on_hold"].includes(p.status));
@@ -57,6 +61,23 @@ export function PlanScreen() {
           </span>
           <b>{projects.data ? `${activeProjects.length} open` : <Pending />}</b>
           <small>Separate workspaces</small>
+        </a>
+      </div>
+
+      <div className="chain-pair">
+        <a className="chain-card" href="#/week">
+          <span className="chain-step">
+            <Icon name="week" /> This week
+          </span>
+          <b>{week.data ? (week.data.focus || (outcomes.length ? `${outcomes.filter((o) => o.status === "done").length} of ${outcomes.length} outcomes` : "Plan your week")) : <Pending />}</b>
+          <small>{outcomes.length ? "Weekly outcomes" : "Up to five outcomes"}</small>
+        </a>
+        <a className="chain-card" href="#/reviews">
+          <span className="chain-step">
+            <Icon name="review" /> Reviews
+          </span>
+          <b>{due.data ? (reviewsDue ? `${reviewsDue} due` : "Up to date") : <Pending />}</b>
+          <small>Month, quarter, year, goals</small>
         </a>
       </div>
 

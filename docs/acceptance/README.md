@@ -76,3 +76,22 @@ Four more scripts drive real Chrome (playwright-core, `--no-save`) against a thr
 | `demo.mjs <base> <pw-file> <out>` | Records the 2-minute product demonstration (`charityos-demo.webm`) with captions and a DEMO DATA badge | 12/12 scenes |
 
 `acceptance.mjs` was updated for the five-tab shell (Settings and Insights are under **Me**) and passed 16/16 again on the production build.
+
+## Completion mandate journeys (28 Nov 2026)
+
+`mandate.mjs <base> <shots> <pw-file>` drives real Chrome through the owner's example journeys with three accounts (`demo@`, `partner@`, `stranger@example.com`, same password, throwaway database only). It needs `playwright-core` and `axe-core` installed next to it (`npm i --no-save playwright-core@1.56 axe-core@4.10`).
+
+| Journey | What it proves |
+|---|---|
+| Vision → goal → milestones → tasks → evidence → Insights | uploaded picture served owner-only, supporting link, intention journal, goal with horizon/priority/review cadence, milestones and measured progress, note and photo evidence, goal dependency, goal review in history and in Direction's blockers, weekly repeating task creates its next occurrence, subtask, time logged afterwards counted once |
+| Today and the week | choose a primary outcome (max three), check off a habit, weekly focus and an outcome linked to a goal |
+| Reviews | monthly review shows the records' facts, saves, and a revision keeps the earlier version |
+| Roadmap | custom path from a pasted outline (game development), competency assessment, learning note, portfolio project linked to the roadmap |
+| Project workspace | objectives, link and uploaded-file resources, decision log, timeline view |
+| Challenge | check in, pause (reason kept), resume with the end date moved, complete; history has paused/resumed/completed |
+| Insights | Direction blockers, period comparison table, lifetime by year and learning competency |
+| Reading and calendar | add a book, log pages, finish; two-way Google sync states honestly that the server is not set up; the `.ics` link serves iCalendar |
+| Two accounts and a stranger | partner invitation accepted from the partner's own account; a shared goal snapshot reaches the partner; kudos and a comment notify the owner; the stranger's feed is empty and every private record, post and file answers 404; the partner cannot edit; group challenge join link, partner check-in seen by the organiser, stranger shut out |
+| Quality | axe-core: no serious or critical violations on six key screens; no horizontal overflow on 23 screens at 360, 390, 430, 820 and 1280 px; no console errors |
+
+Last result (production build, `vite preview`, PostgreSQL 16 throwaway database): **35/35 checks, 0 unexpected console errors** (including roadmap prerequisites, recording an achievement, and the offline app shell).

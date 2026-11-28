@@ -374,7 +374,7 @@ function Reminders() {
   );
 }
 
-function HealthLog() {
+export function HealthLog() {
   const app = useApp();
   const tz = app.user.timezone;
   const [message, setMessage] = useState("");
@@ -476,7 +476,7 @@ type ReflectionRecord = {
 // A day's reflection (or a week's review) is written once and then edited.
 // Every edit sends its version; the server keeps the earlier wording as a
 // revision, so nothing is overwritten silently.
-function Reflect() {
+export function Reflect() {
   const app = useApp();
   const [weekly, setWeekly] = useState(false);
   const [existing, setExisting] = useState<ReflectionRecord | null>(null);

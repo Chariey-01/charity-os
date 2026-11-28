@@ -196,6 +196,18 @@ def _due_reminders(now):
     ).select_related("user")
 
 
+LAST_DAY = "last_day"
+
+
+def _fires_on(rule, day):
+    """None: every day; 1-7: that ISO weekday; LAST_DAY: the month's last day."""
+    if rule is None:
+        return True
+    if rule == LAST_DAY:
+        return (day + timedelta(days=1)).day == 1
+    return day.isoweekday() == rule
+
+
 def _preference_reminders(now, sender):
     """Start, planning and review reminders switched on in preferences."""
     from scheduling.models import ScheduleEntry
@@ -250,8 +262,26 @@ def _preference_reminders(now, sender):
                 "#/insights/review",
                 pref.weekly_review_weekday,
             ),
+            (
+                pref.daily_reflection_reminder_enabled,
+                pref.daily_reflection_time,
+                "reflect",
+                "Reflect on today",
+                "What went well, what did you learn, what would you change?",
+                "#/today?reflect=1",
+                None,
+            ),
+            (
+                pref.monthly_review_reminder_enabled,
+                pref.weekly_review_time,
+                "monthly-review",
+                "Monthly review",
+                "The month is ending: look back at what you planned and achieved.",
+                "#/reviews/new?kind=month",
+                LAST_DAY,
+            ),
         ):
-            if not enabled or (weekday and local_now.isoweekday() != weekday):
+            if not enabled or not _fires_on(weekday, local_now.date()):
                 continue
             due = datetime.combine(local_now.date(), at, tzinfo=zone).astimezone(UTC)
             if due <= now < due + LATE_LIMIT and deliver(
@@ -347,13 +377,15 @@ def next_due(now=None, horizon=timedelta(hours=6)):
         for enabled, at, weekday in (
             (pref.daily_planning_reminder_enabled, pref.daily_planning_time, None),
             (pref.weekly_review_reminder_enabled, pref.weekly_review_time, pref.weekly_review_weekday),
+            (pref.daily_reflection_reminder_enabled, pref.daily_reflection_time, None),
+            (pref.monthly_review_reminder_enabled, pref.weekly_review_time, LAST_DAY),
         ):
             if not enabled:
                 continue
             local = now.astimezone(zone)
-            for offset in range(8):
+            for offset in range(32):
                 day = local.date() + timedelta(days=offset)
-                if weekday and day.isoweekday() != weekday:
+                if not _fires_on(weekday, day):
                     continue
                 moment = datetime.combine(day, at, tzinfo=zone).astimezone(UTC)
                 if moment > now:

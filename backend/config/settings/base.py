@@ -37,6 +37,9 @@ INSTALLED_APPS = [
     "growth",
     "notifications",
     "community",
+    "attachments",
+    "habits",
+    "calendarsync",
 ]
 MIDDLEWARE = [
     # First: answers the platform health probe before host and HTTPS checks.
@@ -222,3 +225,35 @@ if CHARITYOS_SIGNUP_MODE not in ("invite", "closed"):
     CHARITYOS_SIGNUP_MODE = "closed"
 # Reset links made by the beta admin are valid for one day.
 PASSWORD_RESET_TIMEOUT = 60 * 60 * 24
+
+# Uploads (attachments app). Files are stored in PostgreSQL, so they are in
+# every backup. 4 MB per file stays under Vercel's 4.5 MB request limit; the
+# per-user quota keeps a free 0.5 GB Neon database from filling up.
+CHARITYOS_ATTACHMENT_MAX_BYTES = int(
+    os.environ.get("CHARITYOS_ATTACHMENT_MAX_BYTES", str(4 * 1024 * 1024))
+)
+CHARITYOS_ATTACHMENT_QUOTA_BYTES = int(
+    os.environ.get("CHARITYOS_ATTACHMENT_QUOTA_BYTES", str(100 * 1024 * 1024))
+)
+DATA_UPLOAD_MAX_MEMORY_SIZE = CHARITYOS_ATTACHMENT_MAX_BYTES + 512 * 1024
+FILE_UPLOAD_MAX_MEMORY_SIZE = CHARITYOS_ATTACHMENT_MAX_BYTES + 512 * 1024
+
+# Google Calendar two-way sync (calendarsync app). Create an OAuth client of
+# type "Web application" in Google Cloud and set its redirect URI to
+# <public url>/api/v1/calendar/google/callback. Without these the app says
+# Google Calendar is not set up; the private .ics feed keeps working.
+CHARITYOS_GOOGLE_CLIENT_ID = os.environ.get("CHARITYOS_GOOGLE_CLIENT_ID", "")
+CHARITYOS_GOOGLE_CLIENT_SECRET = os.environ.get("CHARITYOS_GOOGLE_CLIENT_SECRET", "")
+CHARITYOS_GOOGLE_REDIRECT_URI = os.environ.get("CHARITYOS_GOOGLE_REDIRECT_URI", "")
+# Fernet key for OAuth tokens at rest (manage.py generate_token_key). Falls
+# back to a key derived from DJANGO_SECRET_KEY.
+CHARITYOS_TOKEN_KEY = os.environ.get("CHARITYOS_TOKEN_KEY", "")
+# How often the scheduler pulls Google changes when nothing else is due. The
+# app also pulls whenever it is opened. Lower means a free database sleeps less.
+CHARITYOS_CALENDAR_PULL_MINUTES = int(
+    os.environ.get("CHARITYOS_CALENDAR_PULL_MINUTES", "60")
+)
+# Used in event descriptions to link back to CharityOS.
+CHARITYOS_PUBLIC_URL = os.environ.get(
+    "CHARITYOS_PUBLIC_URL", "https://charityos.charity-jk.workers.dev"
+)

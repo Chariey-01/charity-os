@@ -126,6 +126,8 @@ Breakdown of the recommended $0, with the expected use (one person, a few hundre
 | Database | Neon Free: 100 CU-hours a project a month, 1 GB storage, 5 GB transfer, scale to zero after 5 min | about 20–30 CU-hours at 0.25 CU; a few MB | $0 |
 | Hyperdrive | Free plan: 100,000 queries a day | not used (Vercel connects to Neon directly) | $0 |
 | Domain | `workers.dev` subdomain | — | $0 |
+| Uploaded files | stored in Neon (no object store needed); 4 MB per file, 100 MB per person | photos are shrunk to about 200–500 KB in the browser first | $0 |
+| Google Calendar pulls | scheduler calls the backend at most hourly per connected calendar, plus when the app opens | wakes Neon about 24 times a day: roughly 15 CU-hours a month | $0 |
 | Backups | Neon 6-hour restore; `pg_dump` to the laptop | weekly by hand | $0 |
 | **Total** | | | **$0** |
 
@@ -271,6 +273,13 @@ unset DATABASE_URL DJANGO_SECRET_KEY CHARITYOS_EDGE_PROXY_SECRET
 | `CHARITYOS_VAPID_PRIVATE_KEY` | from `generate_vapid_keys` (**secret**) |
 | `CHARITYOS_VAPID_SUBJECT` | `https://charityos.<subdomain>.workers.dev` |
 | `CHARITYOS_SIGNUP_MODE` | `invite` (friends need an invite code; `closed` turns sign-up off). See `docs/private-beta.md` |
+| `CHARITYOS_PUBLIC_URL` | `https://charityos.<subdomain>.workers.dev` (links in calendar events) |
+| `CHARITYOS_TOKEN_KEY` | from `manage.py generate_token_key` (**secret**; encrypts Google tokens at rest) |
+| `CHARITYOS_GOOGLE_CLIENT_ID` | optional, from Google Cloud (see `docs/calendar-integration.md` §Owner setup); without it two-way sync stays off and says so |
+| `CHARITYOS_GOOGLE_CLIENT_SECRET` | optional, from Google Cloud (**secret**) |
+| `CHARITYOS_GOOGLE_REDIRECT_URI` | `https://charityos.<subdomain>.workers.dev/api/v1/calendar/google/callback` |
+| `CHARITYOS_CALENDAR_PULL_MINUTES` | optional, default `60`. How often the scheduler pulls Google changes when the app is closed |
+| `CHARITYOS_ATTACHMENT_QUOTA_BYTES` | optional, default `104857600` (100 MB per person) |
 
 4. Deploy. `backend/vercel.json` runs the function in Frankfurt (`fra1`), and Python comes from `backend/.python-version` (3.12).
 5. Check it. The health probe should answer `{"status": "ok", "database": "ok"}`, and anything else should be refused with `edge_only`:

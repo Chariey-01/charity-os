@@ -182,8 +182,15 @@ def dispatch_view(request):
     given = request.headers.get("X-CharityOS-Cron-Secret", "")
     if not expected or len(expected) < 32 or not hmac.compare_digest(given, expected):
         return Response({"error": {"code": "forbidden", "message": "Forbidden."}}, status=403)
+    from calendarsync import sync as calendar_sync
+
     sent = dispatch()
-    return Response({"sent": sent, "next_due_at": next_due()})
+    calendars = calendar_sync.run_due()
+    due = next_due()
+    calendar_due = calendar_sync.next_sync_due()
+    if calendar_due is not None:
+        due = max(min(due, calendar_due), timezone.now())
+    return Response({"sent": sent, "calendars_synced": calendars, "next_due_at": due})
 
 
 class ReminderSerializer(OwnedModelSerializer):

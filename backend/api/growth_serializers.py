@@ -38,6 +38,8 @@ class StatusReadOnlyMixin:
 
 class VisionItemSerializer(OwnedModelSerializer):
     goals_count = serializers.SerializerMethodField()
+    image_src = serializers.SerializerMethodField()
+    movement = serializers.SerializerMethodField()
 
     class Meta:
         model = VisionItem
@@ -57,6 +59,39 @@ class VisionItemSerializer(OwnedModelSerializer):
     def validate_image_url(self, value):
         _https_only(value, "image_url")
         return value
+
+    def get_image_src(self, obj):
+        """What the board shows: the uploaded picture, else the image link."""
+        if obj.image_id:
+            return f"/api/v1/attachments/{obj.image_id}/content"
+        return obj.image_url or None
+
+    def get_movement(self, obj):
+        from growth.services import vision_movement
+
+        if self.context.get("skip_movement"):
+            return None
+        return vision_movement(obj, self.context.get("today"))
+
+    def validate_image(self, value):
+        if value is not None and value.kind != "image":
+            raise serializers.ValidationError("Choose a picture (PNG, JPEG or WebP).")
+        return value
+
+    def validate_links(self, value):
+        if not isinstance(value, list) or len(value) > 20:
+            raise serializers.ValidationError("Use a list of at most 20 links.")
+        cleaned = []
+        for item in value:
+            if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+                raise serializers.ValidationError("Each link needs a url and a label.")
+            url = item["url"].strip()
+            parsed = urlparse(url)
+            if parsed.scheme != "https" or not parsed.hostname:
+                raise serializers.ValidationError("Links must use HTTPS.")
+            label = str(item.get("label") or parsed.hostname)[:80].strip()
+            cleaned.append({"label": label, "url": url[:500]})
+        return cleaned
 
 
 class VisionRevisionSerializer(serializers.ModelSerializer):
@@ -124,18 +159,44 @@ class MilestoneSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
 
     def validate(self, attrs):
         if self.instance is not None:
-            for field in ("goal", "project"):
+            for field in ("goal", "project", "challenge"):
                 if field in attrs and attrs[field] != getattr(self.instance, field):
                     raise serializers.ValidationError(
-                        {field: ["A milestone stays with its goal or project."]}
+                        {field: ["A milestone stays with its goal, project or challenge."]}
                     )
+        else:
+            parents = [f for f in ("goal", "project", "challenge") if attrs.get(f) is not None]
+            if len(parents) != 1:
+                raise serializers.ValidationError(
+                    {"goal": ["A milestone belongs to exactly one goal, project or challenge."]}
+                )
         return super().validate(attrs)
 
 
 class ProjectSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
     counts = serializers.SerializerMethodField()
     goal_title = serializers.SerializerMethodField()
+    roadmap_title = serializers.SerializerMethodField()
+    roadmap_node_title = serializers.SerializerMethodField()
     constraint_exclude = ("completed_at",)
+
+    def get_roadmap_title(self, obj):
+        return obj.roadmap.title if obj.roadmap_id else None
+
+    def get_roadmap_node_title(self, obj):
+        return obj.roadmap_node.title if obj.roadmap_node_id else None
+
+    def validate(self, attrs):
+        roadmap = attrs.get("roadmap", getattr(self.instance, "roadmap", None))
+        node = attrs.get("roadmap_node", getattr(self.instance, "roadmap_node", None))
+        if node is not None:
+            if roadmap is None:
+                attrs["roadmap"] = node.roadmap
+            elif node.roadmap_id != roadmap.pk:
+                raise serializers.ValidationError(
+                    {"roadmap_node": ["Choose a stage of the selected roadmap."]}
+                )
+        return super().validate(attrs)
 
     class Meta:
         model = Project
@@ -167,6 +228,11 @@ class ProjectSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
 
 
 class JournalEntrySerializer(OwnedModelSerializer):
+    vision_title = serializers.SerializerMethodField()
+
+    def get_vision_title(self, obj):
+        return obj.vision.title if obj.vision_id else None
+
     class Meta:
         model = JournalEntry
         fields = "__all__"

@@ -1,7 +1,19 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from . import community_views, growth_views, notification_views, schedule_views, views
+from calendarsync import views as calendar_views
+
+from . import (
+    attachment_views,
+    community_views,
+    growth_views,
+    insight_views,
+    life_views,
+    notification_views,
+    schedule_views,
+    social_views,
+    views,
+)
 
 router = DefaultRouter(trailing_slash=False)
 for prefix, view in (
@@ -28,9 +40,13 @@ for prefix, view in (
     ("schedule-entries", schedule_views.ScheduleEntryViewSet),
     *growth_views.GROWTH_ROUTES,
     ("reminders", notification_views.ReminderViewSet),
+    *life_views.LIFE_ROUTES,
 ):
     router.register(prefix, view, basename=prefix)
 router.register("activity", growth_views.ActivityViewSet, basename="activity")
+router.register(
+    "attachments", attachment_views.AttachmentViewSet, basename="attachments"
+)
 urlpatterns = [
     path("auth/csrf", views.csrf),
     path("auth/login", views.login_view),
@@ -54,6 +70,25 @@ urlpatterns = [
     path("partners/<uuid:pk>/end", community_views.partner_end),
     path("partners/<uuid:pk>/view", community_views.partner_view),
     path("partners/<uuid:pk>/cheer", community_views.partner_cheer),
+    path("groups", social_views.groups),
+    path("groups/join", social_views.group_join),
+    path("groups/<uuid:pk>", social_views.group_detail),
+    path("groups/<uuid:pk>/invite", social_views.group_invite),
+    path("groups/<uuid:pk>/respond", social_views.group_respond),
+    path("groups/<uuid:pk>/leave", social_views.group_leave),
+    path("groups/<uuid:pk>/status", social_views.group_status),
+    path("groups/<uuid:pk>/join-link", social_views.group_join_link),
+    path("groups/<uuid:pk>/checkin", social_views.group_checkin),
+    path("feed", social_views.feed),
+    path("posts", social_views.posts),
+    path("posts/<uuid:pk>", social_views.post_detail),
+    path("posts/<uuid:pk>/archive", social_views.post_archive),
+    path("posts/<uuid:pk>/kudos", social_views.post_kudos),
+    path("posts/<uuid:pk>/comments", social_views.post_comments),
+    path("comments/<uuid:pk>/hide", social_views.comment_hide),
+    path("notifications", social_views.notifications),
+    path("notifications/read", social_views.notifications_read),
+    path("notifications/unread", social_views.notifications_unread),
     path("analytics/metrics", views.metrics),
     path("schedule/day", schedule_views.schedule_day),
     path("insights", schedule_views.insights),
@@ -61,8 +96,11 @@ urlpatterns = [
     path("areas/ensure-defaults", schedule_views.ensure_categories),
     path("areas/ensure-workstreams", schedule_views.ensure_workstreams_view),
     path("progress", views.progress_view),
+    path("weekly-outcomes/<uuid:pk>/status", life_views.weekly_outcome_status),
     path("journey", growth_views.journey_view),
     path("insights/direction", growth_views.direction_view),
+    path("insights/compare", insight_views.compare),
+    path("insights/lifetime", insight_views.lifetime),
     path("journey/year-end", growth_views.year_end_view),
     path("roadmap-templates", growth_views.roadmap_templates),
     path("roadmaps/from-template", growth_views.roadmap_from_template),
@@ -73,5 +111,12 @@ urlpatterns = [
     path("push/snooze", notification_views.push_snooze),
     path("internal/reminders/dispatch", notification_views.dispatch_view),
     path("calendar/feed", notification_views.calendar_feed),
+    path("calendar/google", calendar_views.status_view),
+    path("calendar/google/connect", calendar_views.connect_view),
+    path("calendar/google/callback", calendar_views.callback_view),
+    path("calendar/google/disconnect", calendar_views.disconnect_view),
+    path("calendar/google/settings", calendar_views.settings_view),
+    path("calendar/google/sync", calendar_views.sync_view),
+    path("calendar/google/conflicts/<uuid:pk>/resolve", calendar_views.resolve_view),
     path("calendar/<str:token>.ics", notification_views.calendar_ics),
 ] + router.urls

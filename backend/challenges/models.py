@@ -83,3 +83,61 @@ class Challenge(models.Model):
             errors["is_primary"] = "An archived challenge cannot be primary."
         if errors:
             raise ValidationError(errors)
+
+
+class ChallengeCheckIn(models.Model):
+    """Showing up on one day of a challenge: done, or honestly missed."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    challenge = models.ForeignKey(
+        Challenge, on_delete=models.RESTRICT, related_name="checkins"
+    )
+    local_date = models.DateField()
+    done = models.BooleanField(default=True)
+    note = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("challenge", "local_date"),
+                name="challenges_checkin_one_per_day",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.challenge_id} {self.local_date}"
+
+
+class ChallengePause(models.Model):
+    """A pause interval. Resuming can push the end date out by the paused days."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    challenge = models.ForeignKey(
+        Challenge, on_delete=models.RESTRICT, related_name="pauses"
+    )
+    paused_on = models.DateField()
+    resumed_on = models.DateField(null=True, blank=True)
+    reason = models.TextField(blank=True, default="")
+    extended_days = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("challenge",),
+                condition=models.Q(resumed_on__isnull=True),
+                name="challenges_one_open_pause",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(resumed_on__isnull=True)
+                | models.Q(resumed_on__gte=models.F("paused_on")),
+                name="challenges_pause_dates_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.challenge_id} paused {self.paused_on}"

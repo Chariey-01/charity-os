@@ -57,7 +57,8 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
       ...rest,
       body: json !== undefined ? JSON.stringify(json) : rest.body,
       headers: {
-        "Content-Type": "application/json",
+        // FormData sets its own multipart boundary.
+        ...(rest.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
         "X-CSRFToken": decodeURIComponent(cookie("csrftoken")),
         ...rest.headers,
       },

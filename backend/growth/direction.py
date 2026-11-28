@@ -35,17 +35,33 @@ def direction(user, today):
         ).count() + PlanningEvent.objects.filter(
             user=user, task__goal=goal, created_at__gte=since, snapshot__to="done"
         ).count()
+        waiting = [
+            d.depends_on.title
+            for d in goal.dependencies.select_related("depends_on")
+            if d.depends_on.status != "completed" and d.depends_on.archived_at is None
+        ]
+        last_review = (
+            goal.reviews.filter(archived_at__isnull=True).order_by("-period_end", "-created_at").first()
+        )
         goals.append(
             {
                 "id": str(goal.pk),
                 "title": goal.title,
                 "status": goal.status,
+                "horizon": goal.horizon,
+                "priority": goal.priority,
                 "ratio": progress["ratio"],
                 "basis": progress["basis"],
                 "overdue": progress["overdue"],
                 "at_risk": progress["at_risk"],
                 "days_left": progress["days_left"],
+                "review_due": progress["review_due"],
                 "activity_30d": moved,
+                "waiting_on": waiting,
+                "last_assessment": last_review.assessment if last_review else "",
+                "stalled": goal.status == "active"
+                and moved == 0
+                and goal.created_at < since,
             }
         )
     roadmaps = []
@@ -114,4 +130,67 @@ def direction(user, today):
         for task_id, times in counts.most_common(10)
         if task_id in titles and times >= 2
     ]
-    return {"goals": goals, "roadmaps": roadmaps, "projects": projects, "postponed": postponed}
+    for project in projects:
+        project["stalled"] = project["status"] == "active" and project["open"] > 0 and project["done_30d"] == 0
+    return {
+        "goals": goals,
+        "roadmaps": roadmaps,
+        "projects": projects,
+        "postponed": postponed,
+        "blockers": blockers(user, today),
+    }
+
+
+def blockers(user, today):
+    """What is in the way: blocked work, work waiting on other work, goals
+    reviewed as off track or blocked, and what reviews said was hard."""
+    from planning.models import TaskDependency
+    from reflections.models import PeriodReview, WeeklyReview
+
+    blocked = list(
+        Task.objects.filter(user=user, status="blocked", archived_at__isnull=True)
+        .order_by("-updated_at")
+        .values("id", "title")[:10]
+    )
+    waiting = [
+        {"id": str(dep.task_id), "title": dep.task.title, "waits_for": dep.blocked_by.title}
+        for dep in TaskDependency.objects.filter(
+            user=user,
+            task__archived_at__isnull=True,
+            task__status__in=Task.OPEN_STATUSES,
+            blocked_by__status__in=Task.OPEN_STATUSES,
+            blocked_by__archived_at__isnull=True,
+        ).select_related("task", "blocked_by")[:10]
+    ]
+    since = today - timedelta(days=120)
+    off_track = [
+        {
+            "id": str(review.goal_id),
+            "title": review.goal.title,
+            "assessment": review.assessment,
+            "date": review.period_end,
+        }
+        for review in PeriodReview.objects.filter(
+            user=user, kind="goal", assessment__in=("off_track", "blocked"),
+            period_end__gte=since, archived_at__isnull=True,
+        ).select_related("goal").order_by("-period_end")[:10]
+    ]
+    difficulties = [
+        {"source": review.get_kind_display(), "date": review.period_end, "text": review.answers.get("challenged", "")}
+        for review in PeriodReview.objects.filter(
+            user=user, period_end__gte=since, archived_at__isnull=True
+        ).order_by("-period_end")
+        if (review.answers or {}).get("challenged")
+    ][:8]
+    difficulties += [
+        {"source": "Weekly review", "date": review.week_end_date, "text": review.lessons}
+        for review in WeeklyReview.objects.filter(
+            user=user, week_start_date__gte=since, archived_at__isnull=True
+        ).exclude(lessons="").order_by("-week_start_date")[:4]
+    ]
+    return {
+        "blocked_tasks": [{"id": str(row["id"]), "title": row["title"]} for row in blocked],
+        "waiting_tasks": waiting,
+        "goals_off_track": off_track,
+        "difficulties": difficulties,
+    }

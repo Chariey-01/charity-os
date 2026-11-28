@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 from django.contrib.auth import authenticate, login, logout
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Q, Sum
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from rest_framework import serializers, viewsets
@@ -15,11 +15,13 @@ from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from challenges import services as challenge_services
 from challenges.models import Challenge
 from execution.models import FocusSession
 from execution.services import (
     correct_session,
     end_session,
+    log_past_session,
     pause_session,
     resume_session,
     start_session,
@@ -32,8 +34,17 @@ from health.models import (
     MealLog,
     SleepLog,
 )
-from planning.models import Area, DailyCapacity, DailyPlan, DailyPlanItem, Task
+from planning.models import (
+    Area,
+    DailyCapacity,
+    DailyPlan,
+    DailyPlanItem,
+    PlanningEvent,
+    Task,
+    TaskDependency,
+)
 from planning.progress import progress as task_progress
+from planning.recurrence import add_dependency
 from planning.services import (
     add_node_to_today,
     add_plan_item,
@@ -54,7 +65,10 @@ from roadmaps.models import (
 from roadmaps.services import (
     ParentArchivedError,
     archive_node,
+    competency_summary,
+    import_outline,
     next_actions,
+    parse_outline,
     restore_node,
     roadmap_tree,
 )
@@ -167,6 +181,10 @@ def owned_viewset(name, model, serializer, *mixins):
     )
 
 
+def _local_today(user):
+    return timezone.localtime(timezone.now(), ZoneInfo(user.timezone)).date()
+
+
 def challenge_summary(challenge, today=None):
     today = today or date.today()
     total = (challenge.end_date - challenge.start_date).days + 1
@@ -226,15 +244,137 @@ class ChallengeViewSet(ArchivableMixin, OwnedViewSet):
             .filter(is_primary=True, archived_at__isnull=True)
             .first()
         )
-        return Response(challenge_summary(challenge) if challenge else None)
+        return Response(
+            challenge_summary(challenge, _local_today(request.user))
+            if challenge
+            else None
+        )
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
+        today = _local_today(request.user)
         response.data = [
-            {**item, **challenge_summary(self.get_queryset().get(pk=item["id"]))}
+            {**item, **challenge_summary(self.get_queryset().get(pk=item["id"]), today)}
             for item in response.data
         ]
         return response
+
+    @action(detail=True, methods=["post"])
+    def pause(self, request, pk=None):
+        challenge = challenge_services.pause(
+            user=request.user,
+            challenge=self.get_object(),
+            today=_local_today(request.user),
+            reason=str(request.data.get("reason") or ""),
+        )
+        return Response(
+            {
+                **self.get_serializer(challenge).data,
+                **challenge_summary(challenge, _local_today(request.user)),
+            }
+        )
+
+    @action(detail=True, methods=["post"])
+    def resume(self, request, pk=None):
+        challenge = challenge_services.resume(
+            user=request.user,
+            challenge=self.get_object(),
+            today=_local_today(request.user),
+            extend=request.data.get("extend", True) is not False,
+        )
+        return Response(
+            {
+                **self.get_serializer(challenge).data,
+                **challenge_summary(challenge, _local_today(request.user)),
+            }
+        )
+
+    @action(detail=True, methods=["get", "post"])
+    def checkins(self, request, pk=None):
+        challenge = self.get_object()
+        today = _local_today(request.user)
+        if request.method == "POST":
+            raw = request.data.get("local_date")
+            try:
+                day = date.fromisoformat(str(raw)) if raw else today
+            except ValueError as exc:
+                raise serializers.ValidationError(
+                    {"local_date": ["Use YYYY-MM-DD."]}
+                ) from exc
+            challenge_services.check_in(
+                user=request.user,
+                challenge=challenge,
+                local_date=day,
+                today=today,
+                done=request.data.get("done", True) is not False,
+                note=str(request.data.get("note") or ""),
+            )
+        from .life_serializers import ChallengeCheckInSerializer
+
+        return Response(
+            ChallengeCheckInSerializer(
+                challenge.checkins.order_by("-local_date"), many=True
+            ).data,
+            status=201 if request.method == "POST" else 200,
+        )
+
+    @action(detail=True, methods=["get"])
+    def overview(self, request, pk=None):
+        """A challenge's day grid, check-ins, pauses, milestones, reviews and history."""
+        from growth.models import ActivityEvent
+        from reflections.facts import challenge_facts
+
+        from . import growth_serializers as gs
+        from .life_serializers import (
+            ChallengeCheckInSerializer,
+            ChallengePauseSerializer,
+        )
+
+        challenge = self.get_object()
+        today = _local_today(request.user)
+        context = {**self.get_serializer_context(), "today": today}
+        return Response(
+            {
+                "challenge": {
+                    **self.get_serializer(challenge).data,
+                    **challenge_summary(challenge, today),
+                },
+                "facts": challenge_facts(request.user, challenge, today),
+                "checkins": ChallengeCheckInSerializer(
+                    challenge.checkins.order_by("local_date"), many=True
+                ).data,
+                "pauses": ChallengePauseSerializer(
+                    challenge.pauses.order_by("paused_on"), many=True
+                ).data,
+                "milestones": gs.MilestoneSerializer(
+                    challenge.milestones.filter(archived_at__isnull=True)
+                    .prefetch_related("tasks")
+                    .order_by("position", "target_date", "created_at"),
+                    many=True,
+                    context=context,
+                ).data,
+                "reviews": [
+                    {
+                        "id": str(r.pk),
+                        "rating": r.rating,
+                        "decision": r.decision,
+                        "answers": r.answers,
+                        "created_at": r.created_at,
+                    }
+                    for r in challenge.reviews.filter(
+                        archived_at__isnull=True
+                    ).order_by("-created_at")
+                ],
+                "history": gs.ActivityEventSerializer(
+                    ActivityEvent.objects.filter(
+                        user=request.user,
+                        subject_type="challenge",
+                        subject_id=challenge.pk,
+                    ).order_by("-occurred_at")[:50],
+                    many=True,
+                ).data,
+            }
+        )
 
 
 class AreaViewSet(ArchivableMixin, OwnedViewSet):
@@ -293,6 +433,21 @@ class RoadmapViewSet(RoadmapViewSet):
             }
         )
 
+    @action(detail=True, methods=["get"])
+    def competency(self, request, pk=None):
+        return Response(competency_summary(self.get_object()))
+
+    @action(detail=True, methods=["post"], url_path="import-outline")
+    def import_outline(self, request, pk=None):
+        """Add stages, topics and items from a pasted outline.
+        ``{"outline": text, "preview": true}`` only parses it."""
+        roadmap = self.get_object()
+        text = str(request.data.get("outline") or "")
+        if request.data.get("preview") is True:
+            return Response({"tree": parse_outline(text)})
+        created = import_outline(user=request.user, roadmap=roadmap, text=text)
+        return Response({"created": created}, status=201)
+
     @action(detail=False, methods=["get"], url_path="next-actions")
     def next_actions(self, request):
         return Response(
@@ -340,7 +495,9 @@ class DailyPlanViewSet(DailyPlanViewSet):
         return Response(
             {
                 "plan": self.get_serializer(plan).data,
-                "challenge": challenge_summary(challenge) if challenge else None,
+                "challenge": challenge_summary(challenge, _local_today(request.user))
+                if challenge
+                else None,
                 "capacity": s.DailyCapacitySerializer(
                     capacity, context={"request": request}
                 ).data
@@ -438,6 +595,34 @@ RoadmapResourceViewSet = owned_viewset(
 EvidenceViewSet = owned_viewset(
     "EvidenceViewSet", Evidence, s.EvidenceSerializer, ArchivableMixin
 )
+
+
+class EvidenceViewSet(EvidenceViewSet):
+    """List filters: one parent (``task``, ``session``, ``roadmap_node``,
+    ``accomplishment``, ``goal``, ``milestone``)."""
+
+    def get_queryset(self):
+        queryset = (
+            self.queryset.filter(user=self.request.user)
+            .select_related("attachment")
+            .order_by("-created_at")
+        )
+        if self.action == "list":
+            for field in (
+                "task",
+                "session",
+                "roadmap_node",
+                "accomplishment",
+                "goal",
+                "milestone",
+            ):
+                if self.request.query_params.get(field):
+                    queryset = queryset.filter(
+                        **{f"{field}_id": self.request.query_params[field]}
+                    )
+        return queryset
+
+
 AccomplishmentViewSet = owned_viewset(
     "AccomplishmentViewSet",
     Accomplishment,
@@ -526,18 +711,44 @@ def progress_view(request):
     return Response(task_progress(request.user, day))
 
 
+def annotate_task_counts(queryset):
+    """Counts the task serializer shows, in the same query as the tasks."""
+    open_blockers = Q(
+        dependencies__blocked_by__status__in=Task.OPEN_STATUSES,
+        dependencies__blocked_by__archived_at__isnull=True,
+    )
+    return queryset.annotate(
+        n_subtasks=Count(
+            "subtasks", filter=Q(subtasks__archived_at__isnull=True), distinct=True
+        ),
+        n_subtasks_done=Count(
+            "subtasks",
+            filter=Q(subtasks__archived_at__isnull=True, subtasks__status="done"),
+            distinct=True,
+        ),
+        n_waiting_on=Count("dependencies", filter=open_blockers, distinct=True),
+    )
+
+
 class TaskViewSet(ArchivableMixin, OwnedViewSet):
     queryset = Task.objects.all()
     serializer_class = s.TaskSerializer
 
     def get_queryset(self):
         """List filters: ``status`` (``open`` or names, comma-separated),
-        ``area`` and ``completed_since`` (a local date; tasks that are not
+        ``area``, ``parent`` (a task id, or ``none`` for top-level tasks),
+        ``project`` and ``completed_since`` (a local date; tasks that are not
         done always pass). Detail routes are never filtered."""
-        queryset = super().get_queryset()
+        queryset = annotate_task_counts(super().get_queryset())
         if self.action != "list":
             return queryset
         params = self.request.query_params
+        if params.get("parent") == "none":
+            queryset = queryset.filter(parent__isnull=True)
+        elif params.get("parent"):
+            queryset = queryset.filter(parent_id=params["parent"])
+        if params.get("project"):
+            queryset = queryset.filter(project_id=params["project"])
         if params.get("status"):
             wanted = set()
             for name in params["status"].split(","):
@@ -616,6 +827,128 @@ class TaskViewSet(ArchivableMixin, OwnedViewSet):
                 )
             ).data
         )
+
+    @action(detail=True, methods=["get"])
+    def overview(self, request, pk=None):
+        """The task workspace: subtasks, what it waits for and what waits for
+        it, every focus session and planned block, time tracked, evidence,
+        the other occurrences of a repeating task, and its history."""
+        task = self.get_object()
+        context = self.get_serializer_context()
+        sessions = list(
+            task.focus_sessions.filter(status=FocusSession.Status.COMPLETED).order_by(
+                "-started_at"
+            )
+        )
+        session_ids = {session.pk for session in sessions}
+        entries = list(task.schedule_entries.order_by("-start_at")[:50])
+        # Each minute once: a block finished through a focus session is
+        # already counted by that session.
+        entry_seconds = sum(
+            entry.actual_duration_seconds or 0
+            for entry in entries
+            if entry.actual_duration_seconds
+            and entry.focus_session_id not in session_ids
+            and entry.status in ("completed", "partially_completed")
+        )
+        tracked = (
+            sum(session.duration_seconds or 0 for session in sessions) + entry_seconds
+        )
+        series = []
+        if task.series_id:
+            series = [
+                {
+                    "id": str(row.pk),
+                    "occurrence": row.occurrence,
+                    "due_date": row.due_date,
+                    "status": row.status,
+                    "completed_at": row.completed_at,
+                    "archived_at": row.archived_at,
+                }
+                for row in Task.objects.filter(
+                    user=request.user, series_id=task.series_id
+                ).order_by("-occurrence")[:60]
+            ]
+
+        def brief(other):
+            return {
+                "id": str(other.pk),
+                "title": other.title,
+                "status": other.status,
+                "due_date": other.due_date,
+                "archived": other.archived_at is not None,
+            }
+
+        return Response(
+            {
+                "task": self.get_serializer(task).data,
+                "parent": brief(task.parent) if task.parent_id else None,
+                "subtasks": s.TaskSerializer(
+                    annotate_task_counts(task.subtasks.all()).order_by("created_at"),
+                    many=True,
+                    context=context,
+                ).data,
+                "waits_for": [
+                    {**brief(dep.blocked_by), "dependency": str(dep.pk)}
+                    for dep in task.dependencies.select_related("blocked_by")
+                ],
+                "blocks": [
+                    {**brief(dep.task), "dependency": str(dep.pk)}
+                    for dep in task.dependents.select_related("task")
+                ],
+                "time": {
+                    "tracked_seconds": tracked,
+                    "focus_seconds": sum(
+                        session.duration_seconds or 0 for session in sessions
+                    ),
+                    "block_seconds": entry_seconds,
+                    "sessions": len(sessions),
+                    "estimated_minutes": task.estimated_minutes,
+                },
+                "sessions": s.FocusSessionSerializer(
+                    sessions[:50], many=True, context=context
+                ).data,
+                "evidence": s.EvidenceSerializer(
+                    task.evidence.filter(archived_at__isnull=True).order_by(
+                        "-created_at"
+                    ),
+                    many=True,
+                    context=context,
+                ).data,
+                "series": series,
+                "history": [
+                    {
+                        "id": str(event.pk),
+                        "kind": event.event_type,
+                        "snapshot": event.snapshot,
+                        "created_at": event.created_at,
+                    }
+                    for event in PlanningEvent.objects.filter(task=task).order_by(
+                        "-created_at"
+                    )[:60]
+                ],
+            }
+        )
+
+    @action(detail=True, methods=["post"])
+    def dependencies(self, request, pk=None):
+        """Add ``{"blocked_by": id}``, or remove it with ``"remove": true``."""
+        task = self.get_object()
+        try:
+            other = Task.objects.get(
+                pk=request.data.get("blocked_by"), user=request.user
+            )
+        except (Task.DoesNotExist, ValueError, DjangoValidationError) as exc:
+            raise serializers.ValidationError(
+                {"blocked_by": ["Choose one of your own tasks."]}
+            ) from exc
+        if request.data.get("remove") is True:
+            TaskDependency.objects.filter(
+                user=request.user, task=task, blocked_by=other
+            ).delete()
+            return Response(status=204)
+        dependency = add_dependency(user=request.user, task=task, blocked_by=other)
+        return Response({"id": str(dependency.pk)}, status=201)
 
 
 class PlanItemViewSet(NoDeleteMixin, OwnedViewSet):
@@ -722,6 +1055,50 @@ class SessionViewSet(OwnedViewSet):
             is_deep_work=request.data["is_deep_work"],
             task=task,
             roadmap_item=node,
+        )
+        return Response(self.get_serializer(obj).data, status=201)
+
+    @action(detail=False, methods=["post"])
+    def log(self, request):
+        """Log work done without the timer: {id, area, started_at, ended_at,
+        task?, roadmap_item?, title?, outcome?, learning?}."""
+        try:
+            session_id = uuid.UUID(str(request.data.get("id", "")))
+        except (ValueError, TypeError) as exc:
+            raise serializers.ValidationError({"id": "An id is required."}) from exc
+        task = Task.objects.filter(
+            pk=request.data.get("task") or None, user=request.user
+        ).first()
+        area_id = request.data.get("area") or (task.area_id if task else None)
+        area = (
+            Area.objects.filter(pk=area_id, user=request.user).first()
+            if area_id
+            else None
+        )
+        if area is None:
+            raise serializers.ValidationError(
+                {"area": "Choose a category for this time."}
+            )
+        node = RoadmapNode.objects.filter(
+            pk=request.data.get("roadmap_item") or None, user=request.user
+        ).first()
+        moments = {}
+        for field in ("started_at", "ended_at"):
+            moments[field] = serializers.DateTimeField().run_validation(
+                request.data.get(field)
+            )
+        obj = log_past_session(
+            user=request.user,
+            session_id=session_id,
+            area=area,
+            title=str(request.data.get("title") or ""),
+            started_at=moments["started_at"],
+            ended_at=moments["ended_at"],
+            task=task,
+            roadmap_item=node,
+            outcome=str(request.data.get("outcome") or ""),
+            learning=str(request.data.get("learning") or ""),
+            is_deep_work=request.data.get("is_deep_work") is True,
         )
         return Response(self.get_serializer(obj).data, status=201)
 

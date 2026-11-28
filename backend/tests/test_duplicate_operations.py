@@ -333,6 +333,11 @@ def test_every_constraint_has_a_user_facing_message():
             "health",
             "reflections",
             "execution",
+            "growth",
+            "community",
+            "habits",
+            "attachments",
+            "calendarsync",
         }
     ]
     missing = [

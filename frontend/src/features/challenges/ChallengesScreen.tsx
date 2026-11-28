@@ -8,7 +8,11 @@ import { patch, post } from "../../lib/api";
 import { addDays } from "../../lib/time";
 import { formatDate } from "../../lib/when";
 import { useResource } from "../../lib/useResource";
-import type { Challenge } from "../../lib/types";
+import type { Route } from "../../app/router";
+import type { ActivityEvent, Challenge, Milestone } from "../../lib/types";
+import { HistoryPanel, MilestonesPanel } from "../goals/GoalsScreen";
+import { ReviewSheet } from "../../components/review";
+import { ShareSheet } from "../community/SocialScreens";
 
 const PRESETS = [
   { days: 30, label: "30 days" },
@@ -26,12 +30,18 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "Stopped",
 };
 
-export function ChallengesScreen() {
+export function ChallengesScreen({ route }: { route: Route }) {
+  if (route.path[1]) return <ChallengeDetail id={route.path[1]} />;
+  return <ChallengeList />;
+}
+
+function ChallengeList() {
   const app = useApp();
   const current = useResource<(Challenge & { description: string })[]>("/challenges");
   const archived = useResource<(Challenge & { description: string })[]>("/challenges?archived=only");
   const [editing, setEditing] = useState<Challenge | "new" | null>(null);
   const [confirm, setConfirm] = useState<{ challenge: Challenge; action: "completed" | "cancelled" | "archive" } | null>(null);
+  const [pausing, setPausing] = useState<Challenge | null>(null);
 
   async function update(challenge: Challenge, body: Record<string, unknown>, message: string) {
     try {
@@ -95,7 +105,9 @@ export function ChallengesScreen() {
                       </span>
                       <span className="tag">{challenge.total_days} days</span>
                     </div>
-                    <h2>{challenge.name}</h2>
+                    <h2>
+                      <a href={`#/challenges/${challenge.id}`}>{challenge.name}</a>
+                    </h2>
                     <p className="muted small">
                       {formatDate(challenge.start_date)} – {formatDate(challenge.end_date)}
                       {challenge.phase === "active" && ` · day ${challenge.current_day} of ${challenge.total_days}, ${challenge.days_remaining} left`}
@@ -103,8 +115,9 @@ export function ChallengesScreen() {
                     {challenge.phase === "active" && <Meter value={challenge.current_day} max={challenge.total_days} label={`${challenge.name}: day ${challenge.current_day} of ${challenge.total_days}`} />}
                     <div className="action-strip">
                       {challenge.status === "draft" && <button type="button" className="button small" onClick={() => update(challenge, { status: "active" }, "Challenge started")}>Start</button>}
-                      {challenge.status === "active" && <button type="button" className="button small secondary" onClick={() => update(challenge, { status: "paused" }, "Paused")}>Pause</button>}
-                      {challenge.status === "paused" && <button type="button" className="button small" onClick={() => update(challenge, { status: "active" }, "Resumed")}>Resume</button>}
+                      <a className="button small" href={`#/challenges/${challenge.id}`}>Open</a>
+                      {challenge.status === "active" && <button type="button" className="button small secondary" onClick={() => setPausing(challenge)}>Pause</button>}
+                      {challenge.status === "paused" && <button type="button" className="button small" onClick={() => setPausing(challenge)}>Resume</button>}
                       {["active", "paused"].includes(challenge.status) && <button type="button" className="button small secondary" onClick={() => setConfirm({ challenge, action: "completed" })}>Complete</button>}
                       {!challenge.is_primary && !["completed", "cancelled"].includes(challenge.status) && <button type="button" className="button small secondary" onClick={() => act(challenge, "set-primary", "Now your primary challenge")}>Make primary</button>}
                       <button type="button" className="button small secondary" onClick={() => setEditing(challenge)}>Edit</button>
@@ -129,7 +142,15 @@ export function ChallengesScreen() {
           </ul>
         </details>
       )}
+      <a className="chain-card" href="#/community/groups">
+        <span className="chain-step">
+          <Icon name="people" /> Group challenges
+        </span>
+        <b>Take on a challenge together</b>
+        <small>Optional. Invite friends, check in daily, cheer each other on. Only what you post is shared.</small>
+      </a>
       {editing && <ChallengeSheet challenge={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {pausing && <PauseSheet challenge={pausing} onClose={() => setPausing(null)} />}
       {confirm && (
         <ConfirmSheet
           title={confirm.action === "archive" ? "Archive this challenge?" : "Complete this challenge?"}
@@ -211,5 +232,199 @@ function ChallengeSheet({ challenge, onClose }: { challenge: Challenge | null; o
         <FormActions busy={form.busy} error={form.error} submitLabel={challenge ? "Save" : "Create"} onCancel={onClose} />
       </form>
     </Sheet>
+  );
+}
+
+function PauseSheet({ challenge, onClose }: { challenge: Challenge; onClose: () => void }) {
+  const app = useApp();
+  const [reason, setReason] = useState("");
+  const [extend, setExtend] = useState(true);
+  const form = useSubmit();
+  const resuming = challenge.status === "paused";
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const done = await form.run(
+      () => post(`/challenges/${challenge.id}/${resuming ? "resume" : "pause"}`, resuming ? { extend } : { reason }),
+      resuming ? "Resumed" : "Paused. Paused days are never counted as missed.",
+    );
+    if (done) {
+      app.refresh();
+      onClose();
+    }
+  }
+  return (
+    <Sheet title={resuming ? "Resume challenge" : "Pause challenge"} onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        {resuming ? (
+          <label className="check-field">
+            <input type="checkbox" checked={extend} onChange={(e) => setExtend(e.target.checked)} />
+            <span>Add the paused days to the end date, so the challenge still asks for {challenge.total_days} days of effort.</span>
+          </label>
+        ) : (
+          <Field label="Why are you pausing?" optional hint="Kept with the challenge's history.">
+            <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+          </Field>
+        )}
+        <FormActions busy={form.busy} error={form.error} submitLabel={resuming ? "Resume" : "Pause"} onCancel={onClose} />
+      </form>
+    </Sheet>
+  );
+}
+
+type ChallengeOverview = {
+  challenge: Challenge & { description: string };
+  facts: { days_elapsed: number; days_paused: number; checked_in: number; missed: number; milestones_done: number; milestones_total: number };
+  checkins: { id: string; local_date: string; done: boolean; note: string }[];
+  pauses: { id: string; paused_on: string; resumed_on: string | null; reason: string; extended_days: number }[];
+  milestones: Milestone[];
+  reviews: { id: string; rating: number | null; decision: string; answers: Record<string, string>; created_at: string }[];
+  history: ActivityEvent[];
+};
+
+function ChallengeDetail({ id }: { id: string }) {
+  const app = useApp();
+  const { data, error, reload } = useResource<ChallengeOverview>(`/challenges/${id}/overview`);
+  const [note, setNote] = useState("");
+  const [sheet, setSheet] = useState<null | "pause" | "review" | "share">(null);
+  const form = useSubmit();
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (!data) return <Loading label="Loading challenge" />;
+  const { challenge, facts } = data;
+  const byDate = new Map(data.checkins.map((row) => [row.local_date, row]));
+  const paused = (day: string) => data.pauses.some((p) => p.paused_on <= day && (!p.resumed_on || day < p.resumed_on));
+  const days: string[] = [];
+  for (let day = challenge.start_date; day <= challenge.end_date && days.length < 400; day = addDays(day, 1)) days.push(day);
+  const today = byDate.get(app.today);
+  const canCheckIn = ["active"].includes(challenge.status) && challenge.start_date <= app.today && app.today <= challenge.end_date;
+
+  async function checkIn(done: boolean, date = app.today) {
+    const saved = await form.run(() => post(`/challenges/${id}/checkins`, { local_date: date, done, note }), done ? "Checked in" : "Recorded honestly. Tomorrow is a new day.");
+    if (saved) {
+      setNote("");
+      reload();
+    }
+  }
+
+  return (
+    <section className="screen" aria-labelledby="challenge-title">
+      <ScreenHead
+        eyebrow={`Challenge · ${STATUS_LABEL[challenge.status] ?? challenge.status}${challenge.is_primary ? " · Primary" : ""}`}
+        title={challenge.name}
+        lead={challenge.description || undefined}
+        back={{ href: "#/challenges", label: "Challenges" }}
+      />
+      <section className="panel">
+        <p className="muted">
+          {formatDate(challenge.start_date)} – {formatDate(challenge.end_date)}
+          {challenge.phase === "active" && ` · day ${challenge.current_day} of ${challenge.total_days}`}
+        </p>
+        <Meter value={challenge.current_day} max={challenge.total_days} label={`Day ${challenge.current_day} of ${challenge.total_days}`} />
+        <dl className="facts">
+          <div><dt>Checked in</dt><dd>{facts.checked_in}</dd></div>
+          <div><dt>Missed</dt><dd>{facts.missed}</dd></div>
+          <div><dt>Paused days</dt><dd>{facts.days_paused}</dd></div>
+          <div><dt>Milestones</dt><dd>{facts.milestones_done} of {facts.milestones_total}</dd></div>
+        </dl>
+        {canCheckIn && (
+          <div className="checkin-form">
+            {today ? (
+              <p className="notice success-notice">{today.done ? "You checked in today." : "Today is recorded as missed."} {today.note}</p>
+            ) : (
+              <>
+                <label className="field">
+                  <span>Today's note <small className="optional">optional</small></span>
+                  <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="What did you do for this challenge today?" />
+                </label>
+                <div className="button-row">
+                  <button type="button" className="button" disabled={form.busy || !app.online} onClick={() => checkIn(true)}>
+                    <Icon name="check" size={18} /> I showed up today
+                  </button>
+                  <button type="button" className="button secondary" disabled={form.busy || !app.online} onClick={() => checkIn(false)}>
+                    Not today
+                  </button>
+                </div>
+              </>
+            )}
+            {form.error && <p className="form-error" role="alert">{form.error}</p>}
+          </div>
+        )}
+        {challenge.status === "paused" && <p className="notice">Paused. Paused days are never counted as missed.</p>}
+        <div className="action-strip">
+          {["active", "paused"].includes(challenge.status) && (
+            <button type="button" className="button small secondary" onClick={() => setSheet("pause")}>
+              {challenge.status === "paused" ? "Resume" : "Pause"}
+            </button>
+          )}
+          <button type="button" className="button small secondary" onClick={() => setSheet("review")}>
+            <Icon name="review" size={18} /> Reflect on it
+          </button>
+          <button type="button" className="button small secondary" onClick={() => setSheet("share")}>
+            <Icon name="people" size={18} /> Share
+          </button>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="days-title">
+        <h2 id="days-title">Every day</h2>
+        <ol className="day-dots" aria-label="Check-ins by day">
+          {days.map((day, index) => {
+            const row = byDate.get(day);
+            const state = row ? (row.done ? "done" : "missed") : paused(day) ? "paused" : day > app.today ? "future" : "empty";
+            const label = `Day ${index + 1}, ${formatDate(day)}: ${state === "empty" ? "no check-in" : state}`;
+            return (
+              <li key={day} className={`day-dot ${state}`} title={label}>
+                <span className="sr-only">{label}</span>
+              </li>
+            );
+          })}
+        </ol>
+        <p className="legend">
+          <span><i className="day-dot done" /> showed up</span>
+          <span><i className="day-dot missed" /> missed</span>
+          <span><i className="day-dot paused" /> paused</span>
+          <span><i className="day-dot empty" /> not recorded</span>
+        </p>
+      </section>
+
+      <MilestonesPanel parent={{ challenge: id }} milestones={data.milestones} />
+
+      {data.pauses.length > 0 && (
+        <section className="panel">
+          <h2>Pauses</h2>
+          <ol className="history-list">
+            {data.pauses.map((pause) => (
+              <li key={pause.id}>
+                <b>
+                  {formatDate(pause.paused_on)} – {pause.resumed_on ? formatDate(pause.resumed_on) : "now"}
+                </b>
+                {pause.extended_days > 0 && <span>End date moved {pause.extended_days} days</span>}
+                {pause.reason && <p>{pause.reason}</p>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {data.reviews.length > 0 && (
+        <section className="panel">
+          <h2>Reflections</h2>
+          <ol className="history-list">
+            {data.reviews.map((review) => (
+              <li key={review.id}>
+                <a href={`#/reviews/${review.id}`}>
+                  <b>{formatDate(review.created_at.slice(0, 10))}</b>
+                </a>
+                {review.answers.learned && <p>Learnt: {review.answers.learned}</p>}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <HistoryPanel events={data.history} />
+      {sheet === "pause" && <PauseSheet challenge={challenge} onClose={() => (setSheet(null), reload())} />}
+      {sheet === "review" && <ReviewSheet kind="challenge" subject={{ challenge: id }} onClose={() => setSheet(null)} onSaved={() => reload()} />}
+      {sheet === "share" && <ShareSheet subject={{ type: "challenge", id, label: challenge.name }} onClose={() => setSheet(null)} />}
+    </section>
   );
 }
