@@ -65,6 +65,18 @@ class VisionItem(models.Model):
     success_looks_like = models.TextField(blank=True, default="")
     notes = models.TextField(blank=True, default="")
     image_url = models.URLField(blank=True, default="")
+    # An uploaded picture for the vision board (attachments app). RESTRICT: a
+    # file in use cannot be removed from under the board (RESTRICT still lets
+    # erase_user remove both together).
+    image = models.ForeignKey(
+        "attachments.Attachment",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="vision_items",
+    )
+    # Supporting links: [{"label": str, "url": "https://..."}], at most 20.
+    links = models.JSONField(default=list, blank=True)
     target_year = models.PositiveSmallIntegerField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     realised_at = models.DateTimeField(null=True, blank=True)
@@ -136,6 +148,17 @@ class Goal(models.Model):
         MEASURABLE = "measurable", "Measurable target"
         QUALITATIVE = "qualitative", "Qualitative growth"
 
+    class Horizon(models.TextChoices):
+        SHORT = "short", "Short term (within a year)"
+        MEDIUM = "medium", "Medium term (one to three years)"
+        LONG = "long", "Long term (three years or more)"
+
+    class ReviewCadence(models.TextChoices):
+        NONE = "none", "No scheduled review"
+        WEEKLY = "weekly", "Every week"
+        MONTHLY = "monthly", "Every month"
+        QUARTERLY = "quarterly", "Every quarter"
+
     class Status(models.TextChoices):
         ACTIVE = "active", "Active"
         PAUSED = "paused", "Paused"
@@ -160,6 +183,13 @@ class Goal(models.Model):
         related_name="goals",
     )
     kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.QUALITATIVE)
+    horizon = models.CharField(max_length=6, choices=Horizon.choices, default=Horizon.SHORT)
+    # 0 low, 1 normal, 2 high, 3 critical (the same scale as projects).
+    priority = models.PositiveSmallIntegerField(default=1)
+    review_cadence = models.CharField(
+        max_length=10, choices=ReviewCadence.choices, default=ReviewCadence.NONE
+    )
+    next_review_date = models.DateField(null=True, blank=True)
     metric_unit = models.CharField(max_length=40, blank=True, default="")
     baseline_value = models.DecimalField(
         max_digits=14, decimal_places=2, null=True, blank=True
@@ -203,6 +233,20 @@ class Goal(models.Model):
                 | models.Q(target_date__gte=models.F("start_date")),
                 name="growth_goal_dates_valid",
             ),
+            models.CheckConstraint(
+                condition=models.Q(horizon__in=("short", "medium", "long")),
+                name="growth_goal_horizon_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(priority__range=(0, 3)),
+                name="growth_goal_priority_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    review_cadence__in=("none", "weekly", "monthly", "quarterly")
+                ),
+                name="growth_goal_review_cadence_valid",
+            ),
         ]
         indexes = [
             models.Index(fields=("user", "archived_at", "status"), name="growth_goal_user_idx")
@@ -217,6 +261,33 @@ class GoalCheckIn(models.Model):
     value = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
     note = models.TextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class GoalDependency(models.Model):
+    """``goal`` cannot sensibly finish before ``depends_on``.
+
+    A structural link with no history of its own, so it may be removed
+    (owner decision: only history-free structural links are deletable).
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    goal = models.ForeignKey(Goal, on_delete=models.CASCADE, related_name="dependencies")
+    depends_on = models.ForeignKey(
+        Goal, on_delete=models.CASCADE, related_name="dependents"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("goal", "depends_on"), name="growth_goal_dependency_unique"
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(goal=models.F("depends_on")),
+                name="growth_goal_dependency_not_self",
+            ),
+        ]
 
 
 class Project(models.Model):
@@ -239,6 +310,23 @@ class Project(models.Model):
     )
     goal = models.ForeignKey(
         Goal, null=True, blank=True, on_delete=models.RESTRICT, related_name="projects"
+    )
+    # What the project must achieve, one objective per line.
+    objectives = models.TextField(blank=True, default="")
+    # A portfolio project for a learning roadmap, optionally a stage of it.
+    roadmap = models.ForeignKey(
+        "roadmaps.Roadmap",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="projects",
+    )
+    roadmap_node = models.ForeignKey(
+        "roadmaps.RoadmapNode",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="projects",
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
     priority = models.PositiveSmallIntegerField(default=1)
@@ -286,6 +374,55 @@ class Project(models.Model):
         ]
 
 
+class ProjectResource(models.Model):
+    """A link or an uploaded file kept in a project's workspace."""
+
+    class Kind(models.TextChoices):
+        LINK = "link", "Link"
+        FILE = "file", "File"
+        DOC = "doc", "Document"
+        DESIGN = "design", "Design"
+        REPO = "repo", "Repository"
+        REFERENCE = "reference", "Reference"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    project = models.ForeignKey(
+        Project, on_delete=models.RESTRICT, related_name="resources"
+    )
+    label = models.CharField(max_length=160)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.LINK)
+    url = models.URLField(blank=True, default="")
+    attachment = models.ForeignKey(
+        "attachments.Attachment",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="project_resources",
+    )
+    notes = models.TextField(blank=True, default="")
+    position = models.PositiveIntegerField(default=0)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    (~models.Q(url="") & models.Q(attachment__isnull=True))
+                    | (models.Q(url="") & models.Q(attachment__isnull=False))
+                ),
+                name="growth_project_resource_link_or_file",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    kind__in=("link", "file", "doc", "design", "repo", "reference")
+                ),
+                name="growth_project_resource_kind_valid",
+            ),
+        ]
+
+
 class Milestone(models.Model):
     class Status(models.TextChoices):
         OPEN = "open", "Open"
@@ -300,6 +437,13 @@ class Milestone(models.Model):
     )
     project = models.ForeignKey(
         Project,
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="milestones",
+    )
+    challenge = models.ForeignKey(
+        "challenges.Challenge",
         null=True,
         blank=True,
         on_delete=models.RESTRICT,
@@ -320,8 +464,9 @@ class Milestone(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(goal__isnull=False, project__isnull=True)
-                    | models.Q(goal__isnull=True, project__isnull=False)
+                    models.Q(goal__isnull=False, project__isnull=True, challenge__isnull=True)
+                    | models.Q(goal__isnull=True, project__isnull=False, challenge__isnull=True)
+                    | models.Q(goal__isnull=True, project__isnull=True, challenge__isnull=False)
                 ),
                 name="growth_milestone_one_parent",
             ),
@@ -344,6 +489,11 @@ class ActivityEvent(models.Model):
         CHALLENGE = "challenge", "Challenge"
         ROADMAP = "roadmap", "Roadmap"
         ROADMAP_ITEM = "roadmap_item", "Roadmap item"
+        TASK = "task", "Task"
+        HABIT = "habit", "Habit"
+        REVIEW = "review", "Review"
+        READING = "reading", "Reading"
+        GROUP_CHALLENGE = "group_challenge", "Group challenge"
 
     class Kind(models.TextChoices):
         CREATED = "created", "Created"
@@ -354,6 +504,11 @@ class ActivityEvent(models.Model):
         REALISED = "realised", "Realised"
         REVISED = "revised", "Revised"
         CARRIED_FORWARD = "carried_forward", "Carried forward"
+        REVIEWED = "reviewed", "Reviewed"
+        ASSESSED = "assessed", "Competency assessed"
+        PAUSED = "paused", "Paused"
+        RESUMED = "resumed", "Resumed"
+        JOINED = "joined", "Joined"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(
@@ -384,6 +539,8 @@ class JournalEntry(models.Model):
         LESSON = "lesson", "Lesson learned"
         MOMENT = "moment", "Moment worth remembering"
         REVIEW = "review", "Monthly or annual review"
+        INTENTION = "intention", "Intention or manifestation"
+        GRATITUDE = "gratitude", "Gratitude"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(
@@ -398,6 +555,9 @@ class JournalEntry(models.Model):
     )
     project = models.ForeignKey(
         Project, null=True, blank=True, on_delete=models.RESTRICT, related_name="journal"
+    )
+    vision = models.ForeignKey(
+        VisionItem, null=True, blank=True, on_delete=models.RESTRICT, related_name="journal"
     )
     # Previous wording, oldest first: [{"title", "body", "replaced_at"}].
     revisions = models.JSONField(default=list, blank=True)
@@ -416,6 +576,8 @@ class JournalEntry(models.Model):
                         "lesson",
                         "moment",
                         "review",
+                        "intention",
+                        "gratitude",
                     )
                 ),
                 name="growth_journal_kind_valid",

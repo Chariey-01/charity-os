@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.utils import timezone
 
 from .models import FocusSession, FocusSessionCorrection, SessionPause
@@ -346,4 +346,89 @@ def correct_session(
     from scheduling import services as scheduling_services
 
     scheduling_services.sync_entry_attribution(user=user, session=session)
+    return session
+
+
+@transaction.atomic
+def log_past_session(
+    *,
+    user,
+    session_id,
+    area,
+    title,
+    started_at,
+    ended_at,
+    task=None,
+    roadmap_item=None,
+    outcome="",
+    learning="",
+    is_deep_work=False,
+):
+    """Record work that was done without the timer, after the fact.
+
+    The session is stored as completed with the times given and an audit
+    record saying it was logged afterwards, so Insights can count it while
+    history shows it was not timed live. It may not overlap another
+    recorded session (time is counted once) and may not be in the future.
+    Idempotent on ``session_id``.
+    """
+    existing = FocusSession.objects.filter(pk=session_id, user=user).first()
+    if existing:
+        return existing
+    for related in (area, task, roadmap_item):
+        if related is not None and related.user_id != user.id:
+            raise ValidationError("Related objects must belong to the current user.")
+    now = timezone.now()
+    if started_at is None or ended_at is None:
+        raise ValidationError({"started_at": "Give a start and an end time."})
+    if ended_at <= started_at:
+        raise ValidationError({"ended_at": "The end must be after the start."})
+    if ended_at > now + FUTURE_TOLERANCE:
+        raise ValidationError(
+            {"ended_at": "Only work that has already happened can be logged."}
+        )
+    if ended_at - started_at > MAX_SESSION:
+        raise ValidationError({"ended_at": "A logged session can be at most 24 hours."})
+    clash = FocusSession.objects.filter(
+        user=user,
+        status__in=(
+            FocusSession.Status.COMPLETED,
+            FocusSession.Status.ACTIVE,
+            FocusSession.Status.PAUSED,
+        ),
+        started_at__lt=ended_at,
+    ).filter(models.Q(ended_at__gt=started_at) | models.Q(ended_at__isnull=True))
+    if clash.exists():
+        raise ValidationError(
+            {
+                "started_at": "This overlaps a session already recorded. Correct that "
+                "session instead, so the same minutes are not counted twice."
+            }
+        )
+    session = FocusSession.objects.create(
+        id=session_id,
+        user=user,
+        area=area,
+        task=task,
+        roadmap_item=roadmap_item,
+        title=title or (task.title if task else area.name),
+        is_deep_work=is_deep_work,
+        status=FocusSession.Status.COMPLETED,
+        started_at=started_at,
+        ended_at=ended_at,
+        duration_seconds=int((ended_at - started_at).total_seconds()),
+        outcome=outcome,
+        learning=learning,
+        timezone_snapshot=user.timezone,
+        area_label_snapshot=area.name,
+        task_type_snapshot=task.task_type if task else "",
+        roadmap_ancestry_snapshot=_ancestry(roadmap_item),
+    )
+    FocusSessionCorrection.objects.create(
+        user=user,
+        session=session,
+        reason="Logged afterwards (not timed live).",
+        before={},
+        after=_record(session),
+    )
     return session

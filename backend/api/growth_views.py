@@ -2,27 +2,32 @@ from datetime import date
 from zoneinfo import ZoneInfo
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import serializers, viewsets
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
 
+from execution.models import FocusSession
 from growth import services
 from growth.direction import direction
 from growth.journey import journey, year_end_candidates
 from growth.models import (
     ActivityEvent,
     Goal,
+    GoalDependency,
     JournalEntry,
     Milestone,
     Project,
     VisionItem,
 )
 from planning.models import Area, PlanningEvent
+from records.models import Evidence
 from roadmaps.models import Roadmap
 from roadmaps.templates import TEMPLATES, catalog, create_from_template
 
 from . import growth_serializers as gs
+from . import life_serializers as ls
 from . import serializers as s
 from .archive import ArchivableMixin
 from .views import OwnedViewSet
@@ -56,6 +61,7 @@ class VisionViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
     def get_queryset(self):
         queryset = (
             self.queryset.filter(user=self.request.user)
+            .select_related("image")
             .prefetch_related("goals")
             .order_by("position", "created_at")
         )
@@ -92,6 +98,33 @@ class VisionViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
         return Response(self.get_serializer(vision).data)
 
     @action(detail=True, methods=["get"])
+    def overview(self, request, pk=None):
+        """A vision with its goals, intention journal and history."""
+        vision = self.get_object()
+        context = self.get_serializer_context()
+        goals = _goal_queryset(request.user).filter(vision=vision, archived_at__isnull=True)
+        return Response(
+            {
+                "vision": self.get_serializer(vision).data,
+                "goals": gs.GoalSerializer(goals, many=True, context=context).data,
+                "journal": gs.JournalEntrySerializer(
+                    vision.journal.filter(archived_at__isnull=True).order_by("-local_date", "-created_at")[:100],
+                    many=True,
+                    context=context,
+                ).data,
+                "history": gs.ActivityEventSerializer(
+                    ActivityEvent.objects.filter(
+                        user=request.user, subject_type="vision", subject_id=vision.pk
+                    ).order_by("-occurred_at")[:50],
+                    many=True,
+                ).data,
+                "revisions": gs.VisionRevisionSerializer(
+                    vision.revisions.order_by("-version"), many=True
+                ).data,
+            }
+        )
+
+    @action(detail=True, methods=["get"])
     def revisions(self, request, pk=None):
         vision = self.get_object()
         return Response(
@@ -112,6 +145,39 @@ def _goal_queryset(user):
 class GoalViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
     queryset = Goal.objects.all()
     serializer_class = gs.GoalSerializer
+
+    def perform_update(self, serializer):
+        serializer.instance = services.revise_goal(
+            user=self.request.user,
+            goal=serializer.instance,
+            changes=serializer.validated_data,
+            today=local_today(self.request.user),
+        )
+
+    def perform_create(self, serializer):
+        from django.db import transaction
+
+        with transaction.atomic():
+            goal = serializer.save(user=self.request.user)
+            if goal.review_cadence != Goal.ReviewCadence.NONE and goal.next_review_date is None:
+                goal.next_review_date = services.next_review_after(
+                    local_today(self.request.user), goal.review_cadence
+                )
+                goal.save(update_fields=("next_review_date",))
+
+    @action(detail=True, methods=["post"])
+    def dependencies(self, request, pk=None):
+        """Add ``{"depends_on": id}``, or remove it with ``"remove": true``."""
+        goal = self.get_object()
+        try:
+            other = Goal.objects.get(pk=request.data.get("depends_on"), user=request.user)
+        except (Goal.DoesNotExist, ValueError, DjangoValidationError) as exc:
+            raise serializers.ValidationError({"depends_on": ["Choose one of your own goals."]}) from exc
+        if request.data.get("remove") is True:
+            GoalDependency.objects.filter(user=request.user, goal=goal, depends_on=other).delete()
+            return Response(status=204)
+        dependency = services.add_goal_dependency(user=request.user, goal=goal, depends_on=other)
+        return Response({"id": str(dependency.pk)}, status=201)
 
     def get_queryset(self):
         queryset = _goal_queryset(self.request.user).order_by(
@@ -213,6 +279,35 @@ class GoalViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                     ).order_by("-occurred_at")[:50],
                     many=True,
                 ).data,
+                "evidence": s.EvidenceSerializer(
+                    Evidence.objects.filter(user=request.user, archived_at__isnull=True)
+                    .filter(Q(goal=goal) | Q(milestone__goal=goal) | Q(task__goal=goal))
+                    .select_related("attachment", "milestone", "task")
+                    .order_by("-created_at")[:100],
+                    many=True,
+                    context=context,
+                ).data,
+                "depends_on": [
+                    {"id": str(d.depends_on_id), "title": d.depends_on.title, "status": d.depends_on.status}
+                    for d in goal.dependencies.select_related("depends_on")
+                ],
+                "dependents": [
+                    {"id": str(d.goal_id), "title": d.goal.title, "status": d.goal.status}
+                    for d in goal.dependents.select_related("goal")
+                ],
+                "reviews": [
+                    {
+                        "id": str(r.pk),
+                        "period_start": r.period_start,
+                        "period_end": r.period_end,
+                        "assessment": r.assessment,
+                        "decision": r.decision,
+                        "rating": r.rating,
+                        "change_next": (r.answers or {}).get("change_next", ""),
+                        "created_at": r.created_at,
+                    }
+                    for r in goal.reviews.filter(archived_at__isnull=True).order_by("-period_end", "-created_at")[:30]
+                ],
             }
         )
 
@@ -233,6 +328,8 @@ class MilestoneViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
             queryset = queryset.filter(goal_id=params["goal"])
         if params.get("project"):
             queryset = queryset.filter(project_id=params["project"])
+        if params.get("challenge"):
+            queryset = queryset.filter(challenge_id=params["challenge"])
         return queryset
 
     @action(detail=True, methods=["post"])
@@ -322,6 +419,41 @@ class ProjectViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                     context=context,
                 ).data,
                 "activity": activity[:50],
+                "resources": ls.ProjectResourceSerializer(
+                    project.resources.filter(archived_at__isnull=True)
+                    .select_related("attachment")
+                    .order_by("position", "created_at"),
+                    many=True,
+                    context=context,
+                ).data,
+                "decisions": gs.JournalEntrySerializer(
+                    project.journal.filter(archived_at__isnull=True).order_by("-local_date", "-created_at")[:50],
+                    many=True,
+                    context=context,
+                ).data,
+                "reviews": [
+                    {
+                        "id": str(r.pk),
+                        "period_start": r.period_start,
+                        "period_end": r.period_end,
+                        "assessment": r.assessment,
+                        "decision": r.decision,
+                        "rating": r.rating,
+                        "change_next": (r.answers or {}).get("change_next", ""),
+                        "created_at": r.created_at,
+                    }
+                    for r in project.reviews.filter(archived_at__isnull=True).order_by("-period_end")[:30]
+                ],
+                "time": {
+                    "focus_minutes": round(
+                        sum(
+                            FocusSession.objects.filter(
+                                user=request.user, task__project=project, status="completed"
+                            ).values_list("duration_seconds", flat=True)
+                        )
+                        / 60
+                    ),
+                },
             }
         )
 
@@ -331,9 +463,16 @@ class JournalViewSet(ArchivableMixin, OwnedViewSet):
     serializer_class = gs.JournalEntrySerializer
 
     def get_queryset(self):
-        return self.queryset.filter(user=self.request.user).order_by(
+        queryset = self.queryset.filter(user=self.request.user).order_by(
             "-local_date", "-created_at"
         )
+        params = self.request.query_params
+        for field in ("vision", "goal", "project"):
+            if params.get(field):
+                queryset = queryset.filter(**{f"{field}_id": params[field]})
+        if params.get("kind"):
+            queryset = queryset.filter(kind=params["kind"])
+        return queryset
 
     def perform_update(self, serializer):
         serializer.instance = services.edit_journal_entry(

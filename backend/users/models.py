@@ -79,6 +79,15 @@ class UserPreferences(models.Model):
         default=7, validators=[MinValueValidator(1), MaxValueValidator(7)]
     )
     weekly_review_time = models.TimeField(default="18:00")
+    # End-of-day reflection prompt and the monthly review (last day of the
+    # month, at the weekly review time).
+    daily_reflection_reminder_enabled = models.BooleanField(default=False)
+    daily_reflection_time = models.TimeField(default="21:00")
+    monthly_review_reminder_enabled = models.BooleanField(default=False)
+    # Social notifications: always in the in-app inbox; pushed to the phone
+    # only when these allow it.
+    notify_social_push = models.BooleanField(default=True)
+    notify_group_checkins = models.BooleanField(default=False)
     show_streaks = models.BooleanField(default=False)
     celebrations_enabled = models.BooleanField(default=True)
     default_today_view = models.CharField(

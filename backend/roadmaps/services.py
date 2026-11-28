@@ -233,3 +233,183 @@ def validate_parent(*, roadmap, parent, node_pk=None):
 def lock_roadmap(*, user, roadmap_id):
     """Serialise every tree change within one roadmap."""
     return Roadmap.objects.select_for_update().get(pk=roadmap_id, user=user)
+
+
+# --- Competency and learning notes --------------------------------------------
+
+
+@transaction.atomic
+def assess_competency(
+    *,
+    user,
+    node,
+    level,
+    assessed_on,
+    method="self",
+    score=None,
+    note="",
+    evidence_url="",
+):
+    """Record how well the user can do what ``node`` teaches. Append-only."""
+    from growth.services import _https, record
+
+    from .models import CompetencyAssessment
+
+    if node.user_id != user.id:
+        raise ValidationError({"node": "Choose one of your own roadmap items."})
+    _https(evidence_url, "evidence_url")
+    previous = (
+        CompetencyAssessment.objects.filter(node=node)
+        .order_by("-assessed_on", "-created_at")
+        .values_list("level", flat=True)
+        .first()
+    )
+    assessment = CompetencyAssessment(
+        user=user,
+        node=node,
+        level=level,
+        method=method,
+        score=score,
+        note=(note or "").strip(),
+        evidence_url=evidence_url or "",
+        assessed_on=assessed_on,
+    )
+    assessment.full_clean(exclude=("user",))
+    assessment.save()
+    record(
+        user=user,
+        subject_type="roadmap_item",
+        subject=node,
+        kind="assessed",
+        title=node.title,
+        data={
+            "level": assessment.level,
+            "previous": previous,
+            "method": method,
+            "roadmap": node.roadmap.title,
+            "roadmap_id": str(node.roadmap_id),
+        },
+    )
+    return assessment
+
+
+def competency_summary(roadmap):
+    """Latest level per assessed item, and how many sit at each level."""
+    from .models import CompetencyAssessment
+
+    latest = {}
+    for row in CompetencyAssessment.objects.filter(node__roadmap=roadmap).order_by(
+        "node_id", "-assessed_on", "-created_at"
+    ):
+        latest.setdefault(row.node_id, row)
+    levels = [0, 0, 0, 0, 0]
+    for row in latest.values():
+        levels[row.level] += 1
+    return {
+        "assessed_items": len(latest),
+        "by_level": levels,
+        "latest": {
+            str(node_id): {
+                "level": row.level,
+                "assessed_on": row.assessed_on,
+                "method": row.method,
+            }
+            for node_id, row in latest.items()
+        },
+    }
+
+
+OUTLINE_MAX_LINES = 400
+
+
+def parse_outline(text):
+    """Turn an indented outline into stages, topics and items.
+
+    Lines without indentation (or starting with '#') are stages; one level
+    of indentation (2 spaces, a tab, '-' or '*') makes a topic; deeper lines
+    are items. A line that is only an https:// link becomes a resource of the
+    line above it. Returns a list of {"title", "children", "resources"}.
+    """
+    import re
+
+    lines = [line.rstrip() for line in (text or "").splitlines() if line.strip()]
+    if len(lines) > OUTLINE_MAX_LINES:
+        raise ValidationError(
+            {"outline": f"Paste at most {OUTLINE_MAX_LINES} lines at a time."}
+        )
+    root = []
+    stack = []  # (depth, node)
+    for raw in lines:
+        expanded = raw.replace("\t", "  ")
+        indent = len(expanded) - len(expanded.lstrip(" "))
+        body = expanded.strip()
+        if body.startswith("#"):
+            depth = 0
+            body = body.lstrip("#").strip()
+        else:
+            bullet = re.match(r"^([-*+]|\d+[.)])\s+", body)
+            depth = indent // 2 + (1 if bullet else 0)
+            if bullet:
+                body = body[bullet.end() :]
+        depth = min(depth, 2)
+        if re.match(r"^https://\S+$", body):
+            if not stack:
+                raise ValidationError(
+                    {"outline": "Put a link under the stage or topic it belongs to."}
+                )
+            stack[-1][1]["resources"].append(body)
+            continue
+        if not body:
+            continue
+        node = {"title": body[:200], "children": [], "resources": []}
+        while stack and stack[-1][0] >= depth:
+            stack.pop()
+        if not stack:
+            root.append(node)
+            depth = 0
+        else:
+            stack[-1][1]["children"].append(node)
+            depth = min(stack[-1][0] + 1, 2)
+        stack.append((depth, node))
+    if not root:
+        raise ValidationError({"outline": "Paste at least one line."})
+    return root
+
+
+@transaction.atomic
+def import_outline(*, user, roadmap, text):
+    """Add the outline's stages, topics and items to the end of ``roadmap``."""
+    from .models import RoadmapNode, RoadmapResource
+
+    if roadmap.user_id != user.id:
+        raise ValidationError({"roadmap": "Choose one of your own roadmaps."})
+    tree = parse_outline(text)
+    types = ("section", "topic", "item")
+    created = 0
+    start = RoadmapNode.objects.filter(roadmap=roadmap, parent__isnull=True).count()
+
+    def add(nodes, parent, depth, offset):
+        nonlocal created
+        for index, entry in enumerate(nodes):
+            node = RoadmapNode.objects.create(
+                user=user,
+                roadmap=roadmap,
+                parent=parent,
+                title=entry["title"],
+                node_type=types[min(depth, 2)],
+                position=offset + index,
+            )
+            created += 1
+            for position, url in enumerate(entry["resources"]):
+                RoadmapResource.objects.create(
+                    user=user,
+                    node=node,
+                    label=url[:120],
+                    url=url,
+                    kind="other",
+                    position=position,
+                )
+            add(entry["children"], node, depth + 1, 0)
+
+    add(tree, None, 0, start)
+    return created

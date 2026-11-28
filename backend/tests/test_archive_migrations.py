@@ -56,6 +56,8 @@ LATER_COLUMNS = {
     "Roadmap": {"purpose", "notes", "start_date", "target_date", "goal_id"},
     "RoadmapNode": {"completion_criteria", "notes"},
     "RoadmapResource": {"kind", "notes"},
+    # records.0004: evidence for goals and milestones, and uploaded files.
+    "Evidence": {"attachment_id", "goal_id", "milestone_id"},
 }
 
 

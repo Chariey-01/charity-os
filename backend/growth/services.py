@@ -6,18 +6,20 @@ reads those snapshots, so renaming a goal or moving a task to another
 workstream later never rewrites what was achieved, or where.
 """
 
-from datetime import date
+import calendar
+from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import urlparse
 
 from django.core.exceptions import ValidationError
-from django.db import transaction
+from django.db import models, transaction
 from django.utils import timezone
 
 from .models import (
     ActivityEvent,
     Goal,
     GoalCheckIn,
+    GoalDependency,
     JournalEntry,
     Milestone,
     Project,
@@ -320,6 +322,11 @@ def goal_progress(goal, today=None):
         "overdue": overdue,
         "at_risk": at_risk,
         "days_left": (goal.target_date - today).days if goal.target_date else None,
+        "review_due": bool(
+            goal.next_review_date
+            and goal.status == Goal.Status.ACTIVE
+            and goal.next_review_date <= today
+        ),
     }
 
 
@@ -420,3 +427,154 @@ def edit_journal_entry(*, user, entry, changes):
         setattr(entry, field, value)
     entry.save()
     return entry
+
+
+# --- Goal planning: revisions, review cadence, dependencies ------------------
+
+GOAL_TRACKED = (
+    "title",
+    "description",
+    "why",
+    "kind",
+    "metric_unit",
+    "baseline_value",
+    "target_value",
+    "start_date",
+    "target_date",
+    "horizon",
+    "priority",
+    "review_cadence",
+    "next_review_date",
+    "vision",
+    "area",
+)
+
+
+def _plain(value):
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if hasattr(value, "pk"):
+        return {"id": str(value.pk), "label": str(getattr(value, "title", "") or getattr(value, "name", ""))}
+    return str(value)
+
+
+def next_review_after(day, cadence):
+    if cadence == Goal.ReviewCadence.WEEKLY:
+        return day + timedelta(days=7)
+    months = {"monthly": 1, "quarterly": 3}.get(cadence)
+    if not months:
+        return None
+    month = day.month - 1 + months
+    year = day.year + month // 12
+    month = month % 12 + 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+@transaction.atomic
+def revise_goal(*, user, goal, changes, today):
+    """Apply edits to a goal and keep what changed in its history."""
+    goal = _lock(Goal, user, goal)
+    before = {field: getattr(goal, field) for field in GOAL_TRACKED}
+    for field, value in changes.items():
+        setattr(goal, field, value)
+    if (
+        "review_cadence" in changes
+        and goal.review_cadence != Goal.ReviewCadence.NONE
+        and goal.next_review_date is None
+    ):
+        goal.next_review_date = next_review_after(today, goal.review_cadence)
+    if goal.review_cadence == Goal.ReviewCadence.NONE and "review_cadence" in changes:
+        goal.next_review_date = None
+    goal.full_clean(exclude=("user",))
+    goal.save()
+    diff = {
+        field: {"from": _plain(before[field]), "to": _plain(getattr(goal, field))}
+        for field in GOAL_TRACKED
+        if before[field] != getattr(goal, field)
+    }
+    if diff:
+        record(
+            user=user,
+            subject_type="goal",
+            subject=goal,
+            kind="revised",
+            title=goal.title,
+            data={"changes": diff},
+        )
+    return goal
+
+
+def _goal_reaches(start_id, target_id):
+    seen = set()
+    frontier = [start_id]
+    while frontier:
+        current = frontier.pop()
+        if current == target_id:
+            return True
+        if current in seen:
+            continue
+        seen.add(current)
+        frontier.extend(
+            GoalDependency.objects.filter(goal_id=current).values_list("depends_on_id", flat=True)
+        )
+    return False
+
+
+@transaction.atomic
+def add_goal_dependency(*, user, goal, depends_on):
+    if goal.user_id != user.id or depends_on.user_id != user.id:
+        raise ValidationError({"depends_on": "Choose one of your own goals."})
+    if goal.pk == depends_on.pk:
+        raise ValidationError({"depends_on": "A goal cannot depend on itself."})
+    if _goal_reaches(depends_on.pk, goal.pk):
+        raise ValidationError(
+            {"depends_on": "That would create a loop: the other goal already depends on this one."}
+        )
+    dependency, _ = GoalDependency.objects.get_or_create(
+        user=user, goal=goal, depends_on=depends_on
+    )
+    return dependency
+
+
+def vision_movement(vision, today):
+    """Evidence of movement towards a vision, from its linked goals only.
+
+    Counts, not a percentage: a vision is not something CharityOS can score.
+    """
+    from records.models import Evidence
+
+    goals = [goal for goal in vision.goals.all() if goal.archived_at is None]
+    goal_ids = [goal.pk for goal in goals]
+    milestones = Milestone.objects.filter(goal_id__in=goal_ids, archived_at__isnull=True)
+    last_event = (
+        ActivityEvent.objects.filter(user_id=vision.user_id)
+        .filter(
+            models.Q(subject_type="vision", subject_id=vision.pk)
+            | models.Q(subject_type="goal", subject_id__in=goal_ids)
+            | models.Q(
+                subject_type="milestone",
+                subject_id__in=list(milestones.values_list("pk", flat=True)),
+            )
+        )
+        .exclude(kind="created")
+        .order_by("-occurred_at")
+        .first()
+    )
+    evidence = Evidence.objects.filter(user_id=vision.user_id, archived_at__isnull=True).filter(
+        models.Q(goal_id__in=goal_ids)
+        | models.Q(milestone__goal_id__in=goal_ids)
+        | models.Q(task__goal_id__in=goal_ids)
+    )
+    return {
+        "goals_total": len(goals),
+        "goals_active": sum(1 for goal in goals if goal.status == Goal.Status.ACTIVE),
+        "goals_completed": sum(1 for goal in goals if goal.status == Goal.Status.COMPLETED),
+        "milestones_total": milestones.count(),
+        "milestones_done": milestones.filter(status=Milestone.Status.DONE).count(),
+        "evidence": evidence.count(),
+        "journal_entries": vision.journal.filter(archived_at__isnull=True).count(),
+        "last_movement_at": last_event.occurred_at if last_event else None,
+        "last_movement": last_event.title if last_event else None,
+    }

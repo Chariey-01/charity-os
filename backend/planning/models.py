@@ -218,8 +218,26 @@ class Task(models.Model):
         on_delete=models.RESTRICT,
         related_name="tasks",
     )
-    # Subtasks as a simple checklist: [{"id", "text", "done"}], at most 50.
+    # Quick steps as a checklist: [{"id", "text", "done"}], at most 50.
     checklist = models.JSONField(default=list, blank=True)
+    # A subtask: real work with its own status, time and evidence, one level
+    # under a parent task (a subtask cannot have subtasks).
+    parent = models.ForeignKey(
+        "self",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="subtasks",
+    )
+    # Recurring tasks: each occurrence is its own Task row, so the history of
+    # every occurrence stays intact. Finishing or cancelling one creates the
+    # next (planning/recurrence.py). ``series_id`` ties occurrences together.
+    repeat = models.CharField(max_length=10, blank=True, default="")
+    repeat_interval = models.PositiveSmallIntegerField(default=1)
+    repeat_weekdays = models.JSONField(default=list, blank=True)
+    repeat_until = models.DateField(null=True, blank=True)
+    series_id = models.UUIDField(null=True, blank=True, db_index=True)
+    occurrence = models.PositiveIntegerField(default=1)
     notes = models.TextField(blank=True, default="")
     priority = models.PositiveSmallIntegerField(default=0)
     estimated_minutes = models.PositiveIntegerField(null=True, blank=True)
@@ -263,6 +281,131 @@ class Task(models.Model):
                     )
                 ),
                 name="planning_task_terminal_fields_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(
+                    repeat__in=("", "daily", "weekdays", "weekly", "monthly", "yearly")
+                ),
+                name="planning_task_repeat_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(repeat="") | models.Q(due_date__isnull=False),
+                name="planning_task_repeat_needs_due_date",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(repeat_interval__range=(1, 365)),
+                name="planning_task_repeat_interval_valid",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(parent=models.F("id")),
+                name="planning_task_not_own_parent",
+            ),
+            # One open occurrence per series: a double tap or a retry can
+            # never create two "next" occurrences.
+            models.UniqueConstraint(
+                fields=("series_id",),
+                condition=models.Q(
+                    series_id__isnull=False,
+                    archived_at__isnull=True,
+                    status__in=OPEN_TASK_STATUSES,
+                ),
+                name="planning_task_one_open_occurrence",
+            ),
+        ]
+
+
+class TaskDependency(models.Model):
+    """``task`` waits for ``blocked_by``. Structural, so it may be removed."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    task = models.ForeignKey(
+        Task, on_delete=models.CASCADE, related_name="dependencies"
+    )
+    blocked_by = models.ForeignKey(
+        Task, on_delete=models.CASCADE, related_name="dependents"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("task", "blocked_by"), name="planning_task_dependency_unique"
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(task=models.F("blocked_by")),
+                name="planning_task_dependency_not_self",
+            ),
+        ]
+
+
+class WeeklyPlan(models.Model):
+    """What a week is for: a focus, capacity and up to five outcomes."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="weekly_plans"
+    )
+    week_start_date = models.DateField()
+    focus = models.CharField(max_length=200, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
+    capacity_hours = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=("user", "week_start_date"), name="planning_weekly_plan_unique"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(capacity_hours__isnull=True)
+                | models.Q(capacity_hours__lte=168),
+                name="planning_weekly_plan_capacity_valid",
+            ),
+        ]
+
+
+class WeeklyOutcome(models.Model):
+    MAX_PER_WEEK = 5
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        DONE = "done", "Achieved"
+        DROPPED = "dropped", "Dropped"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    plan = models.ForeignKey(
+        WeeklyPlan, on_delete=models.RESTRICT, related_name="outcomes"
+    )
+    title = models.CharField(max_length=200)
+    goal = models.ForeignKey(
+        "growth.Goal",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="+",
+    )
+    project = models.ForeignKey(
+        "growth.Project",
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="+",
+    )
+    position = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.OPEN)
+    closed_at = models.DateTimeField(null=True, blank=True)
+    note = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status="open", closed_at__isnull=True)
+                | models.Q(status__in=("done", "dropped"), closed_at__isnull=False),
+                name="planning_weekly_outcome_closed_consistent",
             ),
         ]
 

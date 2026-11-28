@@ -168,3 +168,83 @@ class RoadmapResource(models.Model):
                 fields=("node", "position"), name="roadmaps_resource_position_unique"
             )
         ]
+
+
+class CompetencyAssessment(models.Model):
+    """How well the user can do what a stage or topic teaches, at one moment.
+
+    Append-only: the latest assessment is the current level and the earlier
+    ones are the competency history. Levels describe ability, not progress.
+    """
+
+    class Level(models.IntegerChoices):
+        NOT_STARTED = 0, "Not started"
+        AWARE = 1, "Aware: I know what it is"
+        PRACTISING = 2, "Practising with help"
+        COMPETENT = 3, "Competent on my own"
+        PROFICIENT = 4, "Proficient: I can teach or ship it"
+
+    class Method(models.TextChoices):
+        SELF = "self", "Self-assessment"
+        PROJECT = "project", "Built a project"
+        EXERCISE = "exercise", "Completed exercises"
+        QUIZ = "quiz", "Quiz or test"
+        PEER = "peer", "Peer or mentor review"
+        CERTIFICATION = "certification", "Certification or exam"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    node = models.ForeignKey(
+        RoadmapNode, on_delete=models.RESTRICT, related_name="assessments"
+    )
+    level = models.PositiveSmallIntegerField(choices=Level.choices)
+    method = models.CharField(
+        max_length=14, choices=Method.choices, default=Method.SELF
+    )
+    score = models.PositiveSmallIntegerField(null=True, blank=True)
+    note = models.TextField(blank=True, default="")
+    evidence_url = models.URLField(blank=True, default="")
+    assessed_on = models.DateField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(level__range=(0, 4)),
+                name="roadmaps_assessment_level_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(score__isnull=True) | models.Q(score__lte=100),
+                name="roadmaps_assessment_score_valid",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=("node", "-assessed_on", "-created_at"),
+                name="roadmaps_assess_node_idx",
+            )
+        ]
+
+
+class LearningNote(models.Model):
+    """Notes and reflections written while learning a roadmap item."""
+
+    class Kind(models.TextChoices):
+        NOTE = "note", "Note"
+        REFLECTION = "reflection", "Reflection"
+        QUESTION = "question", "Open question"
+        INSIGHT = "insight", "Insight"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    node = models.ForeignKey(
+        RoadmapNode, on_delete=models.RESTRICT, related_name="learning_notes"
+    )
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.NOTE)
+    body = models.TextField()
+    local_date = models.DateField()
+    # Previous wording, oldest first: [{"body", "replaced_at"}].
+    revisions = models.JSONField(default=list, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)

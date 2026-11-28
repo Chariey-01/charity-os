@@ -28,6 +28,33 @@ STRUCTURAL = {
     # A cheer exists only inside its partnership; partnerships are never
     # deleted except when one of the two people is erased.
     ("community.Cheer", "partnership"),
+    # "Waits for" links between goals and between tasks: removable structure.
+    ("growth.GoalDependency", "goal"),
+    ("growth.GoalDependency", "depends_on"),
+    ("planning.TaskDependency", "task"),
+    ("planning.TaskDependency", "blocked_by"),
+    # A file's bytes are part of the file.
+    ("attachments.AttachmentBlob", "attachment"),
+    # Sync bookkeeping for a planned block; no history of its own.
+    ("calendarsync.CalendarLink", "entry"),
+    # Group-scoped rows live inside their group, and comments and kudos inside
+    # their post. Groups are never deleted through the API (only their status
+    # changes); a post goes only when its author is erased, and then its
+    # comments and kudos (two-party records) go with it.
+    ("community.GroupMember", "group"),
+    ("community.GroupCheckIn", "group"),
+    ("community.Post", "group"),
+    ("community.Comment", "post"),
+    ("community.Kudos", "post"),
+}
+# References to a person inside other people's records that erasure clears
+# instead of deleting (users/management/commands/erase_user.py,
+# ANONYMISED_REFERENCES): the group's organiser, who invited a member, who
+# caused a notification.
+ANONYMISED = {
+    ("community.GroupChallenge", "created_by"),
+    ("community.GroupMember", "invited_by"),
+    ("community.Notification", "actor"),
 }
 RESTRICT_MIGRATIONS = (
     ("planning", "0010"),
@@ -63,7 +90,9 @@ def test_history_links_restrict_and_only_user_links_cascade():
                 continue
             key = (model._meta.label, field.name)
             rule = field.remote_field.on_delete
-            if field.related_model._meta.label == "users.User":
+            if key in ANONYMISED:
+                assert rule is models.SET_NULL, key
+            elif field.related_model._meta.label == "users.User":
                 assert rule is models.CASCADE, key  # the user-erasure path
             elif key in STRUCTURAL:
                 assert rule is models.CASCADE, key
@@ -178,9 +207,15 @@ def test_restrict_migrations_keep_old_shape_data_both_ways():
         assert table_rows(forward, columns_from=old) == before
         # Columns added since hold nothing yet: planning.0011's due_date, then
         # planning.0012 (checklist, goal, milestone, notes, project) and
-        # roadmaps.0004 (purpose, notes, dates, goal; criteria; resource kind).
+        # roadmaps.0004 (purpose, notes, dates, goal; criteria; resource kind);
+        # planning.0013 (occurrence, parent, repeat, repeat_interval,
+        # repeat_until, repeat_weekdays, series_id: a plain one-off task) and
+        # records.0004 (attachment, goal, milestone).
         assert added_columns(forward, columns_from=old) == {
-            "planning.Task": {(None, "[]", None, None, "", None)},
+            "planning.Task": {
+                (None, "[]", None, None, "", None, 1, None, "", 1, None, "[]", None)
+            },
+            "records.Evidence": {(None, None, None)},
             "roadmaps.Roadmap": {(None, "", "", None, None)},
             "roadmaps.RoadmapNode": {("", "")},
             "roadmaps.RoadmapResource": {("other", "")},

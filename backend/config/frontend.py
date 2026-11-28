@@ -36,7 +36,9 @@ CONTENT_SECURITY_POLICY = "; ".join(
         "default-src 'self'",
         "script-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
+        # https: so a vision-board image link the user chose can show; uploads
+        # are same-origin. Scripts and connections stay same-origin only.
+        "img-src 'self' data: blob: https:",
         "font-src 'self' data:",
         "connect-src 'self'",
         "manifest-src 'self'",

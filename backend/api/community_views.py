@@ -16,7 +16,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from community import services
+from community import services, social
 from community.models import BetaInvite, Cheer, Feedback, Partnership
 from growth.models import Goal
 from reflections.models import WeeklyReview
@@ -279,6 +279,15 @@ def partners(request):
             share_summary=request.data.get("share_summary", True) is True,
             share_achievements=request.data.get("share_achievements", False) is True,
         )
+        invitee = get_user_model().objects.filter(email__iexact=email, is_active=True).first()
+        if invitee:
+            social.notify(
+                user=invitee,
+                kind="partner_invite",
+                title=f"{social.display_name(user)} invited you to be their accountability partner",
+                link="#/partners",
+                actor=user,
+            )
         return Response(_sharing(partnership), status=201)
     sharing = Partnership.objects.filter(owner=user).exclude(status="declined").order_by("-created_at")
     received = Partnership.objects.filter(partner=user, status="active")
@@ -354,6 +363,13 @@ def partner_accept(request, pk):
     partnership.status = Partnership.Status.ACTIVE
     partnership.accepted_at = timezone.now()
     partnership.save()
+    social.notify(
+        user=partnership.owner,
+        kind="partner_accepted",
+        title=f"{social.display_name(request.user)} accepted your accountability invitation",
+        link="#/partners",
+        actor=request.user,
+    )
     return Response({"id": str(partnership.pk), "status": partnership.status})
 
 
@@ -414,6 +430,14 @@ def partner_cheer(request, pk):
             )
     cheer = Cheer.objects.create(
         partnership=partnership, sender=request.user, kind=kind, message=message, about=about
+    )
+    social.notify(
+        user=partnership.owner,
+        kind="cheer",
+        title=f"{social.display_name(request.user)} sent you {'a cheer' if kind == 'cheer' else 'encouragement' if kind == 'encourage' else 'a check-in question'}",
+        body=message,
+        link="#/partners",
+        actor=request.user,
     )
     return Response({"id": str(cheer.pk), "kind": cheer.kind}, status=201)
 
