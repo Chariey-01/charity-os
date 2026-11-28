@@ -167,9 +167,12 @@ await shot("project-board");
 await check("challenges: list and pause/resume", async () => {
   await go("#/challenges");
   await page.getByText("96-day sprint (demo)").waitFor();
+  // Pausing asks for an optional reason; resuming offers to extend the end date.
   await page.getByRole("button", { name: "Pause" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Pause" }).click();
   await page.getByRole("button", { name: "Resume" }).first().waitFor();
   await page.getByRole("button", { name: "Resume" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "Resume" }).click();
   await page.getByRole("button", { name: "Pause" }).first().waitFor();
 });
 await shot("challenges");

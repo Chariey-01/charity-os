@@ -208,7 +208,7 @@ await check("goal: dependency on another goal, and a review recorded in its hist
   await p.reload();
   const deps = p.getByRole("region", { name: "Depends on" });
   await deps.getByLabel("Goal this depends on").selectOption(other.body.id);
-  await deps.getByRole("button", { name: "Add", exact: true }).click();
+  await deps.getByRole("button", { name: "Add dependency" }).click();
   await p.getByRole("link", { name: "Finish the AI roadmap" }).waitFor();
   await p.getByRole("button", { name: "Review", exact: true }).click();
   await dialog(p).getByText("What the records say").waitFor();

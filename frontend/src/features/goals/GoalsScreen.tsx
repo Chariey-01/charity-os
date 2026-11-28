@@ -818,7 +818,7 @@ function DependenciesPanel({ goal, dependsOn, dependents }: { goal: Goal; depend
           ))}
         </select>
         <button className="button small" disabled={!choice || form.busy || !app.online}>
-          Add
+          Add dependency
         </button>
       </form>
       {form.error && <p className="form-error" role="alert">{form.error}</p>}
