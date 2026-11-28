@@ -64,7 +64,7 @@ export function ColumnChart({
         </div>
       )}
       {table ? (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" aria-label={`${title}: table`} tabIndex={0}>
           <table>
             <thead>
               <tr>
@@ -209,7 +209,7 @@ export function DonutChart({
       {total === 0 ? (
         <p className="hint">{empty}</p>
       ) : table ? (
-        <div className="table-wrap">
+        <div className="table-wrap" role="region" aria-label={`${title}: table`} tabIndex={0}>
           <table>
             <thead>
               <tr>

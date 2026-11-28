@@ -5,11 +5,14 @@ import { FocusBar } from "../features/focus/FocusBar";
 import { PrivacyPage, ResetPage, SignupPage } from "../features/account/AccountPages";
 import { ChallengesScreen } from "../features/challenges/ChallengesScreen";
 import { AccountScreen, BetaAdminScreen, FeedbackScreen, PartnersScreen } from "../features/community/CommunityScreens";
+import { CommunityScreen, NotificationsScreen } from "../features/community/SocialScreens";
 import { GoalsScreen } from "../features/goals/GoalsScreen";
 import { InsightsScreen } from "../features/insights/InsightsScreen";
 import { JourneyScreen } from "../features/journey/JourneyScreen";
 import { MeScreen } from "../features/me/MeScreen";
 import { PlanScreen } from "../features/plan/PlanScreen";
+import { WeekScreen } from "../features/plan/WeekScreen";
+import { ReviewsScreen } from "../features/reviews/ReviewsScreen";
 import { ProjectsScreen } from "../features/projects/ProjectsScreen";
 import { RemindersScreen } from "../features/reminders/RemindersScreen";
 import { ProfileScreen } from "../features/profile/ProfileScreen";
@@ -21,6 +24,7 @@ import { TaskSheet, TaskSheetMode } from "../features/tasks/TaskSheet";
 import { TasksScreen } from "../features/tasks/TasksScreen";
 import { TodayScreen } from "../features/today/TodayScreen";
 import { VisionScreen } from "../features/vision/VisionScreen";
+import { WellbeingScreen } from "../features/wellbeing/WellbeingScreen";
 import { ApiError, api, onSessionEnded, post } from "../lib/api";
 import { useOnline } from "../lib/pwa";
 import { useReminders } from "../lib/reminders";
@@ -295,7 +299,12 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
     goals: () => <GoalsScreen route={route} />,
     projects: () => <ProjectsScreen route={route} />,
     roadmaps: () => <RoadmapsScreen route={route} />,
-    challenges: () => <ChallengesScreen />,
+    challenges: () => <ChallengesScreen route={route} />,
+    week: () => <WeekScreen />,
+    reviews: () => <ReviewsScreen route={route} />,
+    community: () => <CommunityScreen route={route} />,
+    notifications: () => <NotificationsScreen />,
+    wellbeing: () => <WellbeingScreen route={route} />,
     me: () => <MeScreen />,
     journey: () => <JourneyScreen />,
     insights: () => <InsightsScreen route={route} />,

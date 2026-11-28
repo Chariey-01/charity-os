@@ -2,6 +2,7 @@ import { FormEvent, useState } from "react";
 
 import { useApp } from "../../app/context";
 import { Field, FormActions } from "../../components/forms";
+import { UploadButton } from "../../components/media";
 import { useSubmit } from "../../lib/forms";
 import { EmptyState, ErrorState, Icon, Loading, ScreenHead, Sheet } from "../../components/ui";
 import { post } from "../../lib/api";
@@ -28,6 +29,8 @@ const ENTRY_META: Record<string, { label: string; icon: string; tone: string }> 
   journal_lesson: { label: "Lesson", icon: "sparkle", tone: "blue" },
   journal_moment: { label: "Moment", icon: "sparkle", tone: "muted" },
   journal_review: { label: "Review", icon: "insights", tone: "blue" },
+  journal_intention: { label: "Intention", icon: "vision", tone: "blue" },
+  journal_gratitude: { label: "Gratitude", icon: "heart", tone: "green" },
 };
 
 const JOURNAL_KINDS: [JournalKind, string][] = [
@@ -37,6 +40,8 @@ const JOURNAL_KINDS: [JournalKind, string][] = [
   ["lesson", "Lesson learned"],
   ["moment", "Moment worth keeping"],
   ["review", "Monthly or annual review"],
+  ["intention", "Intention or manifestation"],
+  ["gratitude", "Gratitude"],
 ];
 
 type Filter = "all" | "milestones" | "learning" | "journal" | "evidence";
@@ -52,6 +57,7 @@ export function JourneyScreen() {
   const [year, setYear] = useState(() => Number(app.today.slice(0, 4)));
   const [filter, setFilter] = useState<Filter>("all");
   const [writing, setWriting] = useState(false);
+  const [achieving, setAchieving] = useState(false);
   const [yearEnd, setYearEnd] = useState(false);
   const { data, error, reload } = useResource<Journey>(`/journey?year=${year}`);
   const thisYear = Number(app.today.slice(0, 4));
@@ -64,9 +70,14 @@ export function JourneyScreen() {
         title="Your record of growth"
         lead="Everything you finish, learn and decide, kept year after year. Challenges come and go; this history does not reset."
         action={
-          <button type="button" className="button small" onClick={() => setWriting(true)}>
-            <Icon name="plus" size={18} /> Write
-          </button>
+          <span className="button-row">
+            <button type="button" className="button small secondary" onClick={() => setAchieving(true)}>
+              <Icon name="sparkle" size={18} /> Achievement
+            </button>
+            <button type="button" className="button small" onClick={() => setWriting(true)}>
+              <Icon name="plus" size={18} /> Write
+            </button>
+          </span>
         }
       />
       {data && (
@@ -142,6 +153,7 @@ export function JourneyScreen() {
           {data.truncated && <p className="muted small">Showing the most recent 400 entries for {year}.</p>}
         </>
       )}
+      {achieving && <AchievementSheet onClose={() => (setAchieving(false), reload())} />}
       {writing && <JournalSheet onClose={() => setWriting(false)} />}
       {yearEnd && <YearEndSheet year={year} onClose={() => setYearEnd(false)} />}
     </section>
@@ -327,6 +339,77 @@ function YearEndSheet({ year, onClose }: { year: number; onClose: () => void }) 
           <FormActions busy={form.busy} error={form.error} submitLabel="Continue selected goals" onCancel={onClose} />
         </form>
       )}
+    </Sheet>
+  );
+}
+
+/** Record an achievement worth remembering, with optional evidence. */
+function AchievementSheet({ onClose }: { onClose: () => void }) {
+  const app = useApp();
+  const [draft, setDraft] = useState({ title: "", description: "", local_date: app.today, area: "" });
+  const [link, setLink] = useState("");
+  const [photo, setPhoto] = useState<{ id: string; name: string } | null>(null);
+  const form = useSubmit();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!draft.title.trim()) return form.setFields({ title: "What did you achieve?" });
+    if (link && !link.startsWith("https://")) return form.setFields({ url: "Use an https:// link." });
+    const saved = await form.run(async (key) => {
+      const created = await post<{ id: string }>(
+        "/accomplishments",
+        { ...draft, title: draft.title.trim(), area: draft.area || null, timezone_name: app.user.timezone },
+        { idempotencyKey: key },
+      );
+      if (link) await post("/evidence", { kind: /^https:\/\/(www\.)?github\.com\//.test(link) ? "github" : "url", url: link, accomplishment: created.id });
+      if (photo) await post("/evidence", { kind: "image", attachment: photo.id, accomplishment: created.id });
+      return created;
+    }, "Achievement recorded in My Journey");
+    if (saved) {
+      app.celebrate(draft.title.trim(), "Achievement recorded");
+      onClose();
+    }
+  }
+  return (
+    <Sheet title="Record an achievement" onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        <Field label="Achievement" error={form.fields.title}>
+          <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} maxLength={200} placeholder="e.g. Gave my first conference talk" />
+        </Field>
+        <div className="field-row">
+          <Field label="Date">
+            <input type="date" max={app.today} value={draft.local_date} onChange={(e) => setDraft({ ...draft, local_date: e.target.value })} />
+          </Field>
+          <Field label="Workstream" optional>
+            <select value={draft.area} onChange={(e) => setDraft({ ...draft, area: e.target.value })}>
+              <option value="">None</option>
+              {app.areas.map((area) => (
+                <option key={area.id} value={area.id}>
+                  {area.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <Field label="What happened" optional>
+          <textarea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+        </Field>
+        <Field label="Evidence link" optional error={form.fields.url}>
+          <input type="url" inputMode="url" value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…" />
+        </Field>
+        <div className="field">
+          {photo ? (
+            <p className="hint">
+              {photo.name}{" "}
+              <button type="button" className="text-button" onClick={() => setPhoto(null)}>
+                Remove
+              </button>
+            </p>
+          ) : (
+            <UploadButton label="Add a photo" images onUploaded={(file) => setPhoto({ id: file.id, name: file.filename })} />
+          )}
+        </div>
+        <FormActions busy={form.busy} error={form.error} submitLabel="Record" onCancel={onClose} />
+      </form>
     </Sheet>
   );
 }

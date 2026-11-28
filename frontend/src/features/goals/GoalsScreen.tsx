@@ -9,7 +9,19 @@ import { patch, post } from "../../lib/api";
 import { STATUS_LABEL } from "../../lib/tasks";
 import { formatDate } from "../../lib/when";
 import { useResource } from "../../lib/useResource";
-import type { ActivityEvent, CheckIn, Goal, GoalStatus, Milestone, Project, Roadmap, Task, VisionItem } from "../../lib/types";
+import { EvidenceForm, EvidenceList } from "../../components/media";
+import { ReviewSheet } from "../../components/review";
+import { ShareSheet } from "../community/SocialScreens";
+import { GOAL_HORIZON_LABEL as HORIZON_LABEL, PRIORITY_LABEL } from "../../lib/labels";
+import type { ActivityEvent, CheckIn, Evidence, Goal, GoalStatus, Milestone, Project, ReviewSummary, Roadmap, Task, VisionItem } from "../../lib/types";
+
+const CADENCE_LABEL: Record<Goal["review_cadence"], string> = {
+  none: "No scheduled review",
+  weekly: "Every week",
+  monthly: "Every month",
+  quarterly: "Every quarter",
+};
+const ASSESSMENT_LABEL: Record<string, string> = { on_track: "On track", at_risk: "At risk", off_track: "Off track", blocked: "Blocked" };
 
 const FILTERS = [
   { value: "active", label: "Active" },
@@ -23,7 +35,7 @@ const GOAL_STATUS_LABEL: Record<GoalStatus, string> = {
   active: "Active",
   paused: "Paused",
   completed: "Completed",
-  released: "Let go",
+  released: "Abandoned (let go)",
 };
 
 export function GoalsScreen({ route }: { route: Route }) {
@@ -34,11 +46,14 @@ export function GoalsScreen({ route }: { route: Route }) {
 
 function GoalList() {
   const [filter, setFilter] = useState<Filter>("active");
+  const [horizon, setHorizon] = useState<"" | Goal["horizon"]>("");
   const [editing, setEditing] = useState(false);
   const query = filter === "archived" ? "/goals?archived=only" : `/goals?status=${filter}`;
   const { data, error, reload } = useResource<Goal[]>(query);
   const released = useResource<Goal[]>(filter === "completed" ? "/goals?status=released" : null);
-  const goals = [...(data ?? []), ...(filter === "completed" ? released.data ?? [] : [])];
+  const goals = [...(data ?? []), ...(filter === "completed" ? released.data ?? [] : [])]
+    .filter((goal) => !horizon || goal.horizon === horizon)
+    .sort((a, b) => b.priority - a.priority);
 
   return (
     <section className="screen" aria-labelledby="goals-title">
@@ -54,6 +69,13 @@ function GoalList() {
         }
       />
       <Segmented label="Goal status" value={filter} options={[...FILTERS]} onChange={setFilter} />
+      <div className="chip-scroll" aria-label="Horizon">
+        {(["", "short", "medium", "long"] as const).map((value) => (
+          <button key={value || "all"} type="button" className="chip small" aria-pressed={horizon === value} onClick={() => setHorizon(value)}>
+            {value ? HORIZON_LABEL[value] : "Every horizon"}
+          </button>
+        ))}
+      </div>
       {error ? (
         <ErrorState message={error} onRetry={reload} />
       ) : !data ? (
@@ -120,6 +142,8 @@ export function GoalCard({ goal }: { goal: Goal }) {
           </span>
         )}
         {goal.target_date && <span>Target {formatDate(goal.target_date)}</span>}
+        <span>{HORIZON_LABEL[goal.horizon]}</span>
+        {goal.priority >= 2 && <span className="priority">{PRIORITY_LABEL[goal.priority]} priority</span>}
         {goal.status !== "active" && <span>{GOAL_STATUS_LABEL[goal.status]}</span>}
       </p>
     </a>
@@ -130,6 +154,7 @@ function RiskBadges({ goal }: { goal: Goal }) {
   if (goal.archived_at) return <span className="tag">Archived</span>;
   if (goal.progress.overdue) return <span className="tag danger">Overdue</span>;
   if (goal.progress.at_risk) return <span className="tag warn">At risk</span>;
+  if (goal.progress.review_due) return <span className="tag warn">Review due</span>;
   if (goal.status === "completed") return <span className="tag success">Done</span>;
   if (goal.progress.days_left !== null && goal.progress.days_left <= 14 && goal.status === "active")
     return <span className="tag">{goal.progress.days_left} days left</span>;
@@ -152,6 +177,9 @@ export function GoalSheet({ goal, defaults, onClose }: { goal: Goal | null; defa
     target_date: seed.target_date ?? "",
     area: seed.area ?? "",
     vision: seed.vision ?? "",
+    horizon: seed.horizon ?? "short",
+    priority: String(seed.priority ?? 1),
+    review_cadence: seed.review_cadence ?? (goal ? "none" : "monthly"),
   });
   const form = useSubmit();
   const set = (key: keyof typeof draft, value: string) => setDraft((current) => ({ ...current, [key]: value }));
@@ -171,6 +199,7 @@ export function GoalSheet({ goal, defaults, onClose }: { goal: Goal | null; defa
       target_date: nullable(draft.target_date),
       area: nullable(draft.area),
       vision: nullable(draft.vision),
+      priority: Number(draft.priority),
     };
     const saved = await form.run(
       (key) => (goal ? patch<Goal>(`/goals/${goal.id}`, body) : post<Goal>("/goals", body, { idempotencyKey: key })),
@@ -214,6 +243,35 @@ export function GoalSheet({ goal, defaults, onClose }: { goal: Goal | null; defa
             </Field>
           </div>
         )}
+        <div className="field-row three">
+          <Field label="Horizon">
+            <select value={draft.horizon} onChange={(e) => set("horizon", e.target.value)}>
+              {(Object.keys(HORIZON_LABEL) as Goal["horizon"][]).map((value) => (
+                <option key={value} value={value}>
+                  {HORIZON_LABEL[value]}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Priority">
+            <select value={draft.priority} onChange={(e) => set("priority", e.target.value)}>
+              {PRIORITY_LABEL.map((label, index) => (
+                <option key={label} value={index}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Review" hint="CharityOS reminds you in Today when a review is due.">
+            <select value={draft.review_cadence} onChange={(e) => set("review_cadence", e.target.value)}>
+              {(Object.keys(CADENCE_LABEL) as Goal["review_cadence"][]).map((value) => (
+                <option key={value} value={value}>
+                  {CADENCE_LABEL[value]}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
         <div className="field-row">
           <Field label="Start" optional>
             <input type="date" value={draft.start_date} onChange={(e) => set("start_date", e.target.value)} />
@@ -261,12 +319,16 @@ type Overview = {
   projects: Project[];
   checkins: CheckIn[];
   history: ActivityEvent[];
+  evidence: Evidence[];
+  depends_on: { id: string; title: string; status: string }[];
+  dependents: { id: string; title: string; status: string }[];
+  reviews: ReviewSummary[];
 };
 
 function GoalDetail({ id }: { id: string }) {
   const app = useApp();
   const { data, error, reload } = useResource<Overview>(`/goals/${id}/overview`);
-  const [sheet, setSheet] = useState<null | "edit" | "complete" | "release" | "archive">(null);
+  const [sheet, setSheet] = useState<null | "edit" | "complete" | "release" | "archive" | "review" | "evidence" | "share">(null);
   const [note, setNote] = useState("");
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
@@ -325,6 +387,12 @@ function GoalDetail({ id }: { id: string }) {
                 : "Add milestones to measure progress. Until then CharityOS does not guess."}
           {goal.target_date && ` Target ${formatDate(goal.target_date)}.`}
         </p>
+        <p className="muted small">
+          {HORIZON_LABEL[goal.horizon]} · {PRIORITY_LABEL[goal.priority]} priority ·{" "}
+          {goal.review_cadence === "none"
+            ? "no scheduled review"
+            : `reviewed ${CADENCE_LABEL[goal.review_cadence].toLowerCase()}${goal.next_review_date ? `, next ${formatDate(goal.next_review_date)}` : ""}`}
+        </p>
         {goal.status === "active" && !goal.archived_at && <CheckInForm goal={goal} />}
       </section>
 
@@ -349,6 +417,12 @@ function GoalDetail({ id }: { id: string }) {
             Reopen
           </button>
         )}
+        <button type="button" className="button small secondary" onClick={() => setSheet("review")}>
+          <Icon name="review" size={18} /> Review
+        </button>
+        <button type="button" className="button small secondary" onClick={() => setSheet("share")}>
+          <Icon name="people" size={18} /> Share
+        </button>
         <button type="button" className="button small secondary" onClick={() => setSheet("edit")}>
           <Icon name="edit" size={18} /> Edit
         </button>
@@ -374,6 +448,48 @@ function GoalDetail({ id }: { id: string }) {
       </div>
 
       <MilestonesPanel parent={{ goal: goal.id }} milestones={data.milestones} />
+
+      <section className="panel" aria-labelledby="goal-evidence">
+        <div className="group-head">
+          <h2 id="goal-evidence">Evidence</h2>
+          {sheet !== "evidence" && (
+            <button type="button" className="text-button" onClick={() => setSheet("evidence")}>
+              Add evidence
+            </button>
+          )}
+        </div>
+        {sheet === "evidence" && <EvidenceForm parent={{ goal: goal.id }} onSaved={() => setSheet(null)} onCancel={() => setSheet(null)} />}
+        <EvidenceList items={data.evidence} empty="Evidence is what shows this goal is moving: notes, links, photos, documents. Evidence on its milestones and tasks appears here too." />
+      </section>
+
+      <DependenciesPanel goal={goal} dependsOn={data.depends_on} dependents={data.dependents} />
+
+      <section className="panel" aria-labelledby="goal-reviews">
+        <div className="group-head">
+          <h2 id="goal-reviews">Reviews</h2>
+          <button type="button" className="text-button" onClick={() => setSheet("review")}>
+            Review now
+          </button>
+        </div>
+        {data.reviews.length === 0 ? (
+          <p className="inline-empty">A review looks at what moved, what is in the way, and decides what to change.</p>
+        ) : (
+          <ol className="history-list">
+            {data.reviews.map((review) => (
+              <li key={review.id}>
+                <a href={`#/reviews/${review.id}`}>
+                  <b>{formatDate(review.period_end)}</b>
+                </a>
+                <span>
+                  {ASSESSMENT_LABEL[review.assessment] ?? "Not assessed"}
+                  {review.decision && ` · ${review.decision.replace("_", " ")}`}
+                </span>
+                {review.change_next && <p>Next: {review.change_next}</p>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
 
       <section className="panel" aria-labelledby="goal-tasks">
         <div className="group-head">
@@ -450,6 +566,8 @@ function GoalDetail({ id }: { id: string }) {
       <HistoryPanel events={data.history} />
 
       {sheet === "edit" && <GoalSheet goal={goal} onClose={() => setSheet(null)} />}
+      {sheet === "review" && <ReviewSheet kind="goal" subject={{ goal: goal.id }} onClose={() => setSheet(null)} onSaved={() => reload()} />}
+      {sheet === "share" && <ShareSheet subject={{ type: "goal", id: goal.id, label: goal.title }} onClose={() => setSheet(null)} />}
       {sheet === "complete" && (
         <ConfirmSheet
           title="Complete this goal?"
@@ -531,7 +649,7 @@ function CheckInForm({ goal }: { goal: Goal }) {
   );
 }
 
-export function MilestonesPanel({ parent, milestones }: { parent: { goal?: string; project?: string }; milestones: Milestone[] }) {
+export function MilestonesPanel({ parent, milestones }: { parent: { goal?: string; project?: string; challenge?: string }; milestones: Milestone[] }) {
   const app = useApp();
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
@@ -632,7 +750,81 @@ const EVENT_LABEL: Record<string, string> = {
   realised: "Realised",
   revised: "Revised",
   carried_forward: "Carried forward",
+  reviewed: "Reviewed",
+  assessed: "Competency assessed",
+  paused: "Paused",
+  resumed: "Resumed",
+  joined: "Joined",
 };
+
+function describe(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "none";
+  if (typeof value === "object" && "label" in (value as Record<string, unknown>)) return String((value as { label: string }).label);
+  return String(value);
+}
+
+function DependenciesPanel({ goal, dependsOn, dependents }: { goal: Goal; dependsOn: Overview["depends_on"]; dependents: Overview["dependents"] }) {
+  const app = useApp();
+  const goals = useResource<Goal[]>("/goals");
+  const [choice, setChoice] = useState("");
+  const form = useSubmit();
+  const options = (goals.data ?? []).filter((other) => other.id !== goal.id && !dependsOn.some((d) => d.id === other.id));
+
+  async function add(event: FormEvent) {
+    event.preventDefault();
+    if (!choice) return;
+    const saved = await form.run(() => post(`/goals/${goal.id}/dependencies`, { depends_on: choice }), "Dependency added");
+    if (saved) setChoice("");
+  }
+  async function remove(id: string) {
+    try {
+      await post(`/goals/${goal.id}/dependencies`, { depends_on: id, remove: true });
+      app.toast("Dependency removed", "success");
+      app.refresh();
+    } catch (err) {
+      app.toast(err instanceof Error ? err.message : "Could not remove", "error");
+    }
+  }
+  return (
+    <section className="panel" aria-labelledby="goal-deps">
+      <h2 id="goal-deps">Depends on</h2>
+      {dependsOn.length === 0 ? (
+        <p className="inline-empty">Only if this goal cannot sensibly finish before another one.</p>
+      ) : (
+        <ul className="link-list">
+          {dependsOn.map((dep) => (
+            <li key={dep.id} className="link-row">
+              <a href={`#/goals/${dep.id}`}>{dep.title}</a>
+              <small>{dep.status === "completed" ? "done" : "open"}</small>
+              <button type="button" className="text-button" onClick={() => remove(dep.id)} aria-label={`Remove dependency on ${dep.title}`}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {dependents.length > 0 && (
+        <p className="muted small">
+          Waiting on this goal: {dependents.map((dep) => dep.title).join(", ")}
+        </p>
+      )}
+      <form className="inline-form" onSubmit={add}>
+        <select aria-label="Goal this depends on" value={choice} onChange={(e) => setChoice(e.target.value)}>
+          <option value="">Choose a goal…</option>
+          {options.map((other) => (
+            <option key={other.id} value={other.id}>
+              {other.title}
+            </option>
+          ))}
+        </select>
+        <button className="button small" disabled={!choice || form.busy || !app.online}>
+          Add
+        </button>
+      </form>
+      {form.error && <p className="form-error" role="alert">{form.error}</p>}
+    </section>
+  );
+}
 
 export function HistoryPanel({ events }: { events: ActivityEvent[] }) {
   if (!events.length) return null;
@@ -646,6 +838,17 @@ export function HistoryPanel({ events }: { events: ActivityEvent[] }) {
             <span>{formatDate(event.occurred_at.slice(0, 10))}</span>
             {typeof event.data.note === "string" && event.data.note && <p>{event.data.note}</p>}
             {typeof event.data.to === "string" && event.kind === "status_changed" && <p>Now {String(event.data.to).replace("_", " ")}</p>}
+            {event.kind === "revised" && event.data.changes != null && (
+              <p className="muted">
+                Changed:{" "}
+                {Object.entries(event.data.changes as Record<string, { from: unknown; to: unknown }>)
+                  .map(([field, change]) => `${field.replace("_", " ")} ${describe(change.from)} → ${describe(change.to)}`)
+                  .join("; ")}
+              </p>
+            )}
+            {event.kind === "reviewed" && typeof event.data.assessment === "string" && event.data.assessment && (
+              <p>{ASSESSMENT_LABEL[event.data.assessment] ?? event.data.assessment}</p>
+            )}
           </li>
         ))}
       </ol>

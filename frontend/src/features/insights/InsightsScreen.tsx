@@ -8,6 +8,7 @@ import { formatDate } from "../../lib/time";
 import type { Insights } from "../../lib/types";
 import { formatMinutes } from "../../lib/format";
 import { CategoryBars, ColumnChart, Point } from "./Chart";
+import { Compare, LifetimeView } from "./Compare";
 import { Direction } from "./Direction";
 import { WeeklyProgress } from "./WeeklyProgress";
 import { WeeklyReview } from "./WeeklyReview";
@@ -28,7 +29,7 @@ const short = (date: string) => formatDate(date, { day: "numeric", month: "short
 /** Compact axis tick: the day number, or the month name on the 1st. Full dates live in the tooltip and table. */
 const tick = (date: string) => (date.endsWith("-01") ? formatDate(date, { month: "short" }) : String(Number(date.slice(8))));
 
-type View = "week" | "direction" | "trends";
+type View = "week" | "direction" | "trends" | "compare" | "lifetime";
 
 /**
  * Insights has two views: this week's task progress (the default, with the
@@ -50,7 +51,7 @@ export function InsightsScreen({ route }: { route: Route }) {
     );
   }
   const requested = route.params.get("view");
-  const view: View = requested === "trends" || requested === "direction" ? requested : "week";
+  const view: View = (["trends", "direction", "compare", "lifetime"] as string[]).includes(requested ?? "") ? (requested as View) : "week";
   return (
     <section className="screen insights" aria-labelledby="insights-title">
       <header className="screen-head">
@@ -66,12 +67,18 @@ export function InsightsScreen({ route }: { route: Route }) {
           { value: "week", label: "This week" },
           { value: "direction", label: "Direction" },
           { value: "trends", label: "Trends" },
+          { value: "compare", label: "Compare" },
+          { value: "lifetime", label: "Lifetime" },
         ]}
       />
       {view === "week" ? (
         <WeeklyProgress week={week} onWeek={(date) => app.navigate(`#/insights?week=${date}`)} />
       ) : view === "direction" ? (
         <Direction />
+      ) : view === "compare" ? (
+        <Compare />
+      ) : view === "lifetime" ? (
+        <LifetimeView />
       ) : (
         <Trends />
       )}

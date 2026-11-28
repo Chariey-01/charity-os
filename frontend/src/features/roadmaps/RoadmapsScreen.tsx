@@ -1,4 +1,9 @@
 import { FormEvent, ReactNode, useEffect, useState } from "react";
+import { AssessSheet, CompetencyBadge, CompetencyPanel, CompetencySummary, NodeEvidenceSheet, NotesSheet, OutlineSheet, PortfolioPanel, PrerequisitesSheet } from "./RoadmapLearning";
+
+function flatten(nodes: RoadmapNode[]): RoadmapNode[] {
+  return nodes.flatMap((node) => [node, ...flatten(node.children ?? [])]);
+}
 
 import { useApp } from "../../app/context";
 import type { Route } from "../../app/router";
@@ -235,7 +240,17 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const app = useApp();
   const { data, error, reload } = useResource<Tree>(`/roadmaps/${id}/tree`);
   const progress = useResource<Progress>(`/roadmaps/${id}/progress`);
-  const [sheet, setSheet] = useState<null | { kind: "edit" } | { kind: "archive" } | { kind: "node"; node: RoadmapNode | null; parent: RoadmapNode | null } | { kind: "resource"; node: RoadmapNode }>(null);
+  const competency = useResource<CompetencySummary>(`/roadmaps/${id}/competency`);
+  const [sheet, setSheet] = useState<
+    | null
+    | { kind: "edit" }
+    | { kind: "archive" }
+    | { kind: "outline" }
+    | { kind: "node"; node: RoadmapNode | null; parent: RoadmapNode | null }
+    | { kind: "resource"; node: RoadmapNode }
+    | { kind: "assess" | "notes" | "evidence" | "prerequisites"; node: RoadmapNode }
+  >(null);
+  const level = (node: RoadmapNode) => competency.data?.latest?.[node.id]?.level;
   const [open, setOpen] = useState<Record<string, boolean>>({});
 
   if (error) return <ErrorState message={error} onRetry={reload} />;
@@ -288,7 +303,7 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
           <section key={node.id} className={`stage depth-${Math.min(depth, 2)}`}>
             <button type="button" className="stage-head" aria-expanded={expanded} onClick={() => setOpen({ ...open, [node.id]: !expanded })}>
               <span>
-                <b>{node.title}</b>
+                <b>{node.title}</b> <CompetencyBadge level={level(node)} />
                 {items.length > 0 && (
                   <small>
                     {done}/{items.length} done{node.time_invested_seconds ? ` · ${Math.round(node.time_invested_seconds / 60)} min` : ""}
@@ -308,6 +323,12 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
                 <Resources node={node} onAdd={() => setSheet({ kind: "resource", node })} />
                 {render(node.children ?? [], depth + 1, node)}
                 <div className="stage-actions">
+                  <button type="button" className="text-button" onClick={() => setSheet({ kind: "assess", node })}>
+                    Assess competency
+                  </button>
+                  <button type="button" className="text-button" onClick={() => setSheet({ kind: "notes", node })}>
+                    Notes
+                  </button>
                   <button type="button" className="text-button" onClick={() => setSheet({ kind: "node", node: null, parent: node })}>
                     Add item
                   </button>
@@ -332,7 +353,7 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
             <Icon name="check" size={16} />
           </button>
           <div>
-            <b>{node.title}</b>
+            <b>{node.title}</b> <CompetencyBadge level={level(node)} />
             {node.description && <p>{node.description.replace("Next action: ", "")}</p>}
             {node.notes && <p className="muted">Notes: {node.notes}</p>}
             <small>
@@ -354,6 +375,18 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
               </div>
             )}
             <div className="stage-actions">
+              <button type="button" className="text-button small" onClick={() => setSheet({ kind: "evidence", node })}>
+                Add evidence
+              </button>
+              <button type="button" className="text-button small" onClick={() => setSheet({ kind: "notes", node })}>
+                Notes
+              </button>
+              <button type="button" className="text-button small" onClick={() => setSheet({ kind: "assess", node })}>
+                Assess
+              </button>
+              <button type="button" className="text-button small" onClick={() => setSheet({ kind: "prerequisites", node })}>
+                Prerequisites
+              </button>
               <button type="button" className="text-button small" onClick={() => setSheet({ kind: "resource", node })}>
                 Add resource
               </button>
@@ -389,6 +422,9 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
       <div className="action-strip" role="group" aria-label="Roadmap actions">
         <button type="button" className="button small" onClick={() => setSheet({ kind: "node", node: null, parent: null })}>
           <Icon name="plus" size={18} /> Stage
+        </button>
+        <button type="button" className="button small secondary" onClick={() => setSheet({ kind: "outline" })}>
+          <Icon name="layers" size={18} /> From an outline
         </button>
         {roadmap.status === "active" && (
           <button type="button" className="button small secondary" onClick={() => setStatus("paused", "Roadmap paused. Your progress is kept.")}>
@@ -432,7 +468,9 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
           </div>
         </details>
       )}
-      {nodes.length === 0 ? <p className="inline-empty">Add the first stage of this roadmap.</p> : <div className="stages">{render(nodes)}</div>}
+      {nodes.length === 0 ? <p className="inline-empty">Add the first stage of this roadmap, or paste an outline.</p> : <div className="stages">{render(nodes)}</div>}
+      <CompetencyPanel summary={competency.data} />
+      <PortfolioPanel roadmapId={roadmap.id} nodes={nodes} />
       {roadmap.notes && (
         <section className="panel">
           <h2>Notes and reflections</h2>
@@ -442,6 +480,11 @@ function RoadmapDetail({ id, onBack }: { id: string; onBack: () => void }) {
       {sheet?.kind === "edit" && <RoadmapEditSheet roadmap={roadmap} onClose={() => setSheet(null)} />}
       {sheet?.kind === "node" && <NodeSheet roadmap={roadmap} node={sheet.node} parent={sheet.parent} siblings={(sheet.parent ? sheet.parent.children : nodes) ?? []} onClose={() => setSheet(null)} />}
       {sheet?.kind === "resource" && <ResourceSheet node={sheet.node} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "assess" && <AssessSheet node={sheet.node} onClose={() => (setSheet(null), competency.reload())} />}
+      {sheet?.kind === "notes" && <NotesSheet node={sheet.node} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "prerequisites" && <PrerequisitesSheet node={sheet.node} items={flatten(nodes)} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "evidence" && <NodeEvidenceSheet node={sheet.node} onClose={() => (setSheet(null), reload())} />}
+      {sheet?.kind === "outline" && <OutlineSheet roadmapId={roadmap.id} onClose={() => (setSheet(null), reload())} />}
       {sheet?.kind === "archive" && (
         <ConfirmSheet
           title="Archive this roadmap?"

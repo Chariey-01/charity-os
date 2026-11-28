@@ -10,6 +10,7 @@ import type { DayPayload, Entry, Preferences, Progress, Task } from "../../lib/t
 import { useEntryCommand, useLiveSeconds } from "../schedule/hooks";
 import { DayGrid, EntryList, TimelineList } from "../schedule/views";
 import { QuickCapture, TaskRow } from "../tasks/TasksScreen";
+import { HabitsToday, PrimaryOutcomes, ReflectToday, ReviewsDue } from "./TodayExtras";
 
 type View = Preferences["default_today_view"];
 
@@ -114,8 +115,11 @@ export function TodayScreen() {
         </div>
       </section>
 
+      <ReviewsDue />
+      <PrimaryOutcomes />
       <QuickCapture />
       <TodayTasks />
+      <HabitsToday />
       <TaskProgressCard />
 
       {current.map((entry) => (
@@ -215,6 +219,7 @@ export function TodayScreen() {
       )}
 
       <WeekStrip data={data} />
+      <ReflectToday open={nowZoned.minutes >= 19 * 60 || window.location.hash.includes("reflect=1")} />
     </section>
   );
 }

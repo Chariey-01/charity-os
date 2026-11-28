@@ -7,7 +7,8 @@ import { EmptyState, ErrorState, Icon, Loading, ScreenHead, Sheet } from "../../
 import { patch, post } from "../../lib/api";
 import { formatDate } from "../../lib/when";
 import { useResource } from "../../lib/useResource";
-import type { Goal, Horizon, VisionItem, VisionKind, VisionRevision } from "../../lib/types";
+import { LinksEditor, UploadButton } from "../../components/media";
+import type { ActivityEvent, Goal, Horizon, JournalEntry, VisionItem, VisionKind, VisionRevision } from "../../lib/types";
 import { GoalCard, GoalSheet } from "../goals/GoalsScreen";
 
 const KIND_LABEL: Record<VisionKind, string> = {
@@ -134,7 +135,7 @@ export function VisionScreen() {
                 style={{ ["--hue" as string]: themeHue(item.theme) }}
                 onClick={() => setOpen(item)}
               >
-                {item.image_url ? <img src={item.image_url} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="vision-art" aria-hidden="true" />}
+                {item.image_src ? <img src={item.image_src} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="vision-art" aria-hidden="true" />}
                 <span className="vision-card-body">
                   <span className="eyebrow">
                     {KIND_LABEL[item.kind]} · {HORIZON_LABEL[item.horizon]}
@@ -146,6 +147,9 @@ export function VisionScreen() {
                     {item.status === "realised" && <span className="tag success">Realised</span>}
                     {item.status === "released" && <span className="tag">Let go</span>}
                     {item.goals_count > 0 && <span className="tag">{item.goals_count} goal{item.goals_count === 1 ? "" : "s"}</span>}
+                    {item.movement?.last_movement_at && (
+                      <span className="tag tone-green">Moved {formatDate(item.movement.last_movement_at.slice(0, 10))}</span>
+                    )}
                   </span>
                 </span>
               </button>
@@ -180,6 +184,10 @@ function VisionSheet({ item, themes, onClose }: { item: VisionItem | null; theme
     image_url: item?.image_url ?? "",
     target_year: item?.target_year ? String(item.target_year) : "",
   });
+  const [image, setImage] = useState<{ id: string; url: string } | null>(
+    item?.image && item.image_src ? { id: item.image, url: item.image_src } : null,
+  );
+  const [links, setLinks] = useState(item?.links ?? []);
   const form = useSubmit();
   const set = (key: keyof typeof draft, value: string) => setDraft((current) => ({ ...current, [key]: value }));
 
@@ -193,7 +201,13 @@ function VisionSheet({ item, themes, onClose }: { item: VisionItem | null; theme
       form.setFields({ image_url: "Use an https:// image link." });
       return;
     }
-    const body = { ...draft, title: draft.title.trim(), target_year: draft.target_year ? Number(draft.target_year) : null };
+    const body = {
+      ...draft,
+      title: draft.title.trim(),
+      target_year: draft.target_year ? Number(draft.target_year) : null,
+      image: image?.id ?? null,
+      links,
+    };
     const saved = await form.run(
       (key) => (item ? patch(`/vision/${item.id}`, body) : post("/vision", body, { idempotencyKey: key })),
       item ? "Saved. The previous wording is kept in its history." : "Added to your vision",
@@ -246,10 +260,25 @@ function VisionSheet({ item, themes, onClose }: { item: VisionItem | null; theme
           <Field label="Target year" optional error={form.fields.target_year}>
             <input type="number" inputMode="numeric" min={1900} max={2200} value={draft.target_year} onChange={(e) => set("target_year", e.target.value)} />
           </Field>
-          <Field label="Image link" optional error={form.fields.image_url}>
+          <Field label="Or an image link" optional error={form.fields.image_url} hint="Used only when no picture is uploaded.">
             <input type="url" inputMode="url" value={draft.image_url} onChange={(e) => set("image_url", e.target.value)} placeholder="https://…" />
           </Field>
         </div>
+        <div className="field">
+          <span className="field-label">Picture <small className="optional">optional</small></span>
+          {image ? (
+            <div className="image-pick">
+              <img src={image.url} alt="Chosen picture" />
+              <button type="button" className="text-button" onClick={() => setImage(null)}>
+                Remove picture
+              </button>
+            </div>
+          ) : (
+            <UploadButton label="Upload a picture" images onUploaded={(file) => setImage({ id: file.id, url: file.url })} />
+          )}
+          {form.fields.image && <small className="form-error">{form.fields.image}</small>}
+        </div>
+        <LinksEditor value={links} onChange={setLinks} error={form.fields.links} />
         <Field label="Notes" optional>
           <textarea rows={2} value={draft.notes} onChange={(e) => set("notes", e.target.value)} />
         </Field>
@@ -259,11 +288,15 @@ function VisionSheet({ item, themes, onClose }: { item: VisionItem | null; theme
   );
 }
 
+type VisionOverview = { vision: VisionItem; goals: Goal[]; journal: JournalEntry[]; history: ActivityEvent[]; revisions: VisionRevision[] };
+
 function VisionDetail({ item, onEdit, onClose }: { item: VisionItem; onEdit: () => void; onClose: () => void }) {
   const app = useApp();
-  const goals = useResource<Goal[]>(`/goals?vision=${item.id}`);
-  const revisions = useResource<VisionRevision[]>(`/vision/${item.id}/revisions`);
-  const [sheet, setSheet] = useState<null | "goal" | "realise" | "archive">(null);
+  const overview = useResource<VisionOverview>(`/vision/${item.id}/overview`);
+  const goals = { data: overview.data?.goals ?? [] };
+  const revisions = { data: overview.data?.revisions ?? [] };
+  const movement = overview.data?.vision?.movement ?? item.movement;
+  const [sheet, setSheet] = useState<null | "goal" | "realise" | "archive" | "journal">(null);
 
   async function act(path: string, body: unknown, message: string) {
     try {
@@ -277,6 +310,7 @@ function VisionDetail({ item, onEdit, onClose }: { item: VisionItem; onEdit: () 
 
   if (sheet === "goal") return <GoalSheet goal={null} defaults={{ vision: item.id, title: "" }} onClose={() => setSheet(null)} />;
   if (sheet === "realise") return <RealiseSheet item={item} onClose={() => setSheet(null)} />;
+  if (sheet === "journal") return <IntentionSheet vision={item} onClose={() => (setSheet(null), overview.reload())} />;
   if (sheet === "archive")
     return (
       <ConfirmSheet
@@ -291,6 +325,7 @@ function VisionDetail({ item, onEdit, onClose }: { item: VisionItem; onEdit: () 
   return (
     <Sheet title={KIND_LABEL[item.kind]} onClose={onClose}>
       <div className="vision-detail">
+        {item.image_src && <img className="vision-hero" src={item.image_src} alt="" referrerPolicy="no-referrer" />}
         <h3>{item.title}</h3>
         {item.statement && <p className="prewrap">{item.statement}</p>}
         {item.success_looks_like && (
@@ -314,6 +349,34 @@ function VisionDetail({ item, onEdit, onClose }: { item: VisionItem; onEdit: () 
           </p>
         )}
         {item.notes && <p className="muted prewrap">{item.notes}</p>}
+        {(item.links ?? []).length > 0 && (
+          <ul className="link-list">
+            {(item.links ?? []).map((link) => (
+              <li key={link.url} className="link-row">
+                <Icon name="link" size={16} />
+                <a href={link.url} target="_blank" rel="noreferrer noopener">
+                  {link.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {movement && (
+          <section className="movement" aria-label="Evidence of movement">
+            <p className="eyebrow">Movement towards this</p>
+            <dl className="facts">
+              <div><dt>Goals</dt><dd>{movement.goals_active} active · {movement.goals_completed} done</dd></div>
+              <div><dt>Milestones</dt><dd>{movement.milestones_done} of {movement.milestones_total}</dd></div>
+              <div><dt>Evidence</dt><dd>{movement.evidence}</dd></div>
+              <div><dt>Journal</dt><dd>{movement.journal_entries}</dd></div>
+            </dl>
+            <p className="hint">
+              {movement.last_movement_at
+                ? `Last movement ${formatDate(movement.last_movement_at.slice(0, 10))}: ${movement.last_movement}`
+                : "No movement recorded yet. Progress on linked goals and milestones shows here."}
+            </p>
+          </section>
+        )}
         <p className="eyebrow">Goals that serve this</p>
         {goals.data && goals.data.length > 0 ? (
           <ul className="card-list compact">
@@ -325,6 +388,27 @@ function VisionDetail({ item, onEdit, onClose }: { item: VisionItem; onEdit: () 
           </ul>
         ) : (
           <p className="inline-empty">No goals yet. A goal is how this starts to become real.</p>
+        )}
+        <div className="section-title-row">
+          <p className="eyebrow">Intention journal</p>
+          <button type="button" className="text-button" onClick={() => setSheet("journal")}>
+            Write an entry
+          </button>
+        </div>
+        {overview.data?.journal?.length ? (
+          <ol className="history-list">
+            {overview.data.journal.map((entry) => (
+              <li key={entry.id}>
+                <b>{entry.title}</b>
+                <span>
+                  {JOURNAL_KIND[entry.kind] ?? entry.kind} · {formatDate(entry.local_date)}
+                </span>
+                {entry.body && <p className="prewrap">{entry.body}</p>}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="inline-empty">Write intentions, affirmations or gratitude for this vision. Entries are dated and kept.</p>
         )}
         <div className="action-strip">
           {item.status === "active" && !item.archived_at && (
@@ -360,6 +444,19 @@ function VisionDetail({ item, onEdit, onClose }: { item: VisionItem; onEdit: () 
             </button>
           )}
         </div>
+        {overview.data?.history?.length ? (
+          <details className="collapsible">
+            <summary>History ({overview.data.history.length})</summary>
+            <ol className="history-list">
+              {overview.data.history.map((event) => (
+                <li key={event.id}>
+                  <b>{event.kind.replace("_", " ")}</b>
+                  <span>{formatDate(event.occurred_at.slice(0, 10))}</span>
+                </li>
+              ))}
+            </ol>
+          </details>
+        ) : null}
         {revisions.data && revisions.data.length > 0 && (
           <details className="collapsible">
             <summary>Earlier wording ({revisions.data.length})</summary>
@@ -414,6 +511,55 @@ function RealiseSheet({ item, onClose }: { item: VisionItem; onClose: () => void
         </label>
         {form.fields.confirm && <p className="form-error">{form.fields.confirm}</p>}
         <FormActions busy={form.busy} error={form.error} submitLabel="Record it" onCancel={onClose} />
+      </form>
+    </Sheet>
+  );
+}
+
+const JOURNAL_KIND: Record<string, string> = {
+  intention: "Intention",
+  gratitude: "Gratitude",
+  reflection: "Reflection",
+  lesson: "Lesson",
+  moment: "Moment",
+  decision: "Decision",
+  challenge: "Challenge overcome",
+  review: "Review",
+};
+
+function IntentionSheet({ vision, onClose }: { vision: VisionItem; onClose: () => void }) {
+  const app = useApp();
+  const [kind, setKind] = useState<"intention" | "gratitude" | "reflection">("intention");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const form = useSubmit();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!title.trim()) return form.setFields({ title: "Write the intention in one line." });
+    const saved = await form.run(
+      (key) => post("/journal", { kind, title: title.trim(), body, local_date: app.today, vision: vision.id }, { idempotencyKey: key }),
+      "Added to your intention journal",
+    );
+    if (saved) onClose();
+  }
+  return (
+    <Sheet title="Intention journal" onClose={onClose}>
+      <form className="form" onSubmit={submit} noValidate>
+        <p className="muted">For “{vision.title}”. Entries are dated and kept in My Journey; editing keeps the earlier wording.</p>
+        <div className="chip-row" role="radiogroup" aria-label="Kind of entry">
+          {(["intention", "gratitude", "reflection"] as const).map((value) => (
+            <button key={value} type="button" role="radio" aria-checked={kind === value} className="chip small" onClick={() => setKind(value)}>
+              {JOURNAL_KIND[value]}
+            </button>
+          ))}
+        </div>
+        <Field label={kind === "gratitude" ? "I am grateful for…" : kind === "intention" ? "I intend…" : "Title"} error={form.fields.title}>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={180} />
+        </Field>
+        <Field label="More" optional>
+          <textarea rows={4} value={body} onChange={(e) => setBody(e.target.value)} />
+        </Field>
+        <FormActions busy={form.busy} error={form.error} submitLabel="Save entry" onCancel={onClose} />
       </form>
     </Sheet>
   );

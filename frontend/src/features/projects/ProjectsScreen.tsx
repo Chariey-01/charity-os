@@ -9,8 +9,11 @@ import { patch, post } from "../../lib/api";
 import { STATUS_LABEL, priorityLabel } from "../../lib/tasks";
 import { formatDate } from "../../lib/when";
 import { useResource } from "../../lib/useResource";
-import type { Goal, Milestone, Project, ProjectStatus, Task } from "../../lib/types";
+import type { Goal, JournalEntry, Milestone, Project, ProjectResource, ProjectStatus, ReviewSummary, Roadmap, RoadmapNode, Task } from "../../lib/types";
 import { MilestonesPanel } from "../goals/GoalsScreen";
+import { ReviewSheet } from "../../components/review";
+import { AttachmentLink, UploadButton } from "../../components/media";
+import { formatMinutes } from "../../lib/format";
 
 const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
   planning: "Planning",
@@ -140,7 +143,12 @@ function ProjectSheet({ project, onClose }: { project: Project | null; onClose: 
     area: project?.area ?? "",
     goal: project?.goal ?? "",
     color: project?.color ?? "#1F5A44",
+    objectives: project?.objectives ?? "",
+    roadmap: project?.roadmap ?? "",
+    roadmap_node: project?.roadmap_node ?? "",
   });
+  const roadmaps = useResource<Roadmap[]>("/roadmaps");
+  const tree = useResource<{ nodes: RoadmapNode[] }>(draft.roadmap ? `/roadmaps/${draft.roadmap}/tree` : null);
   const form = useSubmit();
   const set = (key: keyof typeof draft, value: string | number) => setDraft((current) => ({ ...current, [key]: value }));
   async function submit(event: FormEvent) {
@@ -149,7 +157,16 @@ function ProjectSheet({ project, onClose }: { project: Project | null; onClose: 
       form.setFields({ name: "Name the project." });
       return;
     }
-    const body = { ...draft, name: draft.name.trim(), start_date: nullable(draft.start_date), deadline: nullable(draft.deadline), area: nullable(draft.area), goal: nullable(draft.goal) };
+    const body = {
+      ...draft,
+      name: draft.name.trim(),
+      start_date: nullable(draft.start_date),
+      deadline: nullable(draft.deadline),
+      area: nullable(draft.area),
+      goal: nullable(draft.goal),
+      roadmap: nullable(draft.roadmap),
+      roadmap_node: nullable(draft.roadmap_node),
+    };
     const saved = await form.run(
       (key) => (project ? patch<Project>(`/projects/${project.id}`, body) : post<Project>("/projects", body, { idempotencyKey: key })),
       project ? "Project saved" : "Project created",
@@ -167,6 +184,9 @@ function ProjectSheet({ project, onClose }: { project: Project | null; onClose: 
         </Field>
         <Field label="What is it for?" optional>
           <textarea rows={3} value={draft.description} onChange={(e) => set("description", e.target.value)} />
+        </Field>
+        <Field label="Objectives" optional hint="One per line: what must be true when this project is done.">
+          <textarea rows={3} value={draft.objectives} onChange={(e) => set("objectives", e.target.value)} />
         </Field>
         <fieldset className="field">
           <legend>Priority</legend>
@@ -208,6 +228,30 @@ function ProjectSheet({ project, onClose }: { project: Project | null; onClose: 
             </select>
           </Field>
         </div>
+        <div className="field-row">
+          <Field label="Portfolio project for roadmap" optional>
+            <select value={draft.roadmap} onChange={(e) => setDraft((current) => ({ ...current, roadmap: e.target.value, roadmap_node: "" }))}>
+              <option value="">None</option>
+              {(roadmaps.data ?? []).map((roadmap) => (
+                <option key={roadmap.id} value={roadmap.id}>
+                  {roadmap.title}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {draft.roadmap && (
+            <Field label="Stage" optional error={form.fields.roadmap_node}>
+              <select value={draft.roadmap_node} onChange={(e) => set("roadmap_node", e.target.value)}>
+                <option value="">Whole roadmap</option>
+                {(tree.data?.nodes ?? []).map((node) => (
+                  <option key={node.id} value={node.id}>
+                    {node.title}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
         <Field label="Colour" optional>
           <input type="color" value={draft.color} onChange={(e) => set("color", e.target.value.toUpperCase())} />
         </Field>
@@ -222,13 +266,17 @@ type Overview = {
   tasks: Task[];
   milestones: Milestone[];
   activity: { id: string; kind: string; title: string; detail: Record<string, string>; occurred_at: string; source: string }[];
+  resources: ProjectResource[];
+  decisions: JournalEntry[];
+  reviews: ReviewSummary[];
+  time: { focus_minutes: number };
 };
 
 function ProjectDetail({ id }: { id: string }) {
   const app = useApp();
   const { data, error, reload } = useResource<Overview>(`/projects/${id}/overview`);
-  const [view, setView] = useState<"board" | "list">("board");
-  const [sheet, setSheet] = useState<null | "edit" | "complete" | "archive">(null);
+  const [view, setView] = useState<"board" | "list" | "timeline">("board");
+  const [sheet, setSheet] = useState<null | "edit" | "complete" | "archive" | "review">(null);
   const [notes, setNotes] = useState<string | null>(null);
   const [column, setColumn] = useState<(typeof BOARD_COLUMNS)[number]>("todo");
 
@@ -282,10 +330,31 @@ function ProjectDetail({ id }: { id: string }) {
         </p>
         <h1 id="project-title">{project.name}</h1>
         {project.description && <p className="muted">{project.description}</p>}
-        {project.goal && (
-          <a className="chip small" href={`#/goals/${project.goal}`}>
-            <Icon name="goal" size={16} /> {project.goal_title}
-          </a>
+        <div className="chip-row">
+          {project.goal && (
+            <a className="chip small" href={`#/goals/${project.goal}`}>
+              <Icon name="goal" size={16} /> {project.goal_title}
+            </a>
+          )}
+          {project.roadmap && (
+            <a className="chip small" href={`#/roadmaps?open=${project.roadmap}`}>
+              <Icon name="roadmaps" size={16} /> {project.roadmap_title}
+              {project.roadmap_node_title && ` · ${project.roadmap_node_title}`}
+            </a>
+          )}
+          <span className="chip small static">
+            <Icon name="clock" size={16} /> {formatMinutes(data.time.focus_minutes)} focus
+          </span>
+        </div>
+        {project.objectives && (
+          <ul className="objectives">
+            {project.objectives
+              .split("\n")
+              .filter((line) => line.trim())
+              .map((line, index) => (
+                <li key={index}>{line.replace(/^[-*]\s*/, "")}</li>
+              ))}
+          </ul>
         )}
       </header>
 
@@ -318,6 +387,9 @@ function ProjectDetail({ id }: { id: string }) {
             Reopen
           </button>
         )}
+        <button type="button" className="button small secondary" onClick={() => setSheet("review")}>
+          <Icon name="review" size={18} /> Review
+        </button>
         <button type="button" className="button small secondary" onClick={() => setSheet("edit")}>
           <Icon name="edit" size={18} /> Edit
         </button>
@@ -339,9 +411,20 @@ function ProjectDetail({ id }: { id: string }) {
       <section className="panel" aria-labelledby="board-title">
         <div className="group-head">
           <h2 id="board-title">Work</h2>
-          <Segmented label="View" value={view} onChange={setView} options={[{ value: "board", label: "Board" }, { value: "list", label: "List" }]} />
+          <Segmented
+            label="View"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "board", label: "Board" },
+              { value: "list", label: "List" },
+              { value: "timeline", label: "Timeline" },
+            ]}
+          />
         </div>
-        {data.tasks.length === 0 ? (
+        {view === "timeline" ? (
+          <Timeline project={project} tasks={data.tasks} milestones={data.milestones} today={app.today} />
+        ) : data.tasks.length === 0 ? (
           <p className="inline-empty">No tasks in this project yet. Add the first concrete step.</p>
         ) : view === "board" ? (
           <>
@@ -420,6 +503,33 @@ function ProjectDetail({ id }: { id: string }) {
         )}
       </section>
 
+      <Resources project={project} resources={data.resources} onChange={reload} />
+      <Decisions project={project} decisions={data.decisions} onChange={reload} />
+
+      <section className="panel" aria-labelledby="project-reviews">
+        <div className="group-head">
+          <h2 id="project-reviews">Reviews</h2>
+          <button type="button" className="text-button" onClick={() => setSheet("review")}>
+            Review now
+          </button>
+        </div>
+        {data.reviews.length === 0 ? (
+          <p className="inline-empty">Step back: what moved, what is blocked, what to change.</p>
+        ) : (
+          <ol className="history-list">
+            {data.reviews.map((review) => (
+              <li key={review.id}>
+                <a href={`#/reviews/${review.id}`}>
+                  <b>{formatDate(review.period_end)}</b>
+                </a>
+                <span>{review.assessment ? review.assessment.replace("_", " ") : "Not assessed"}</span>
+                {review.change_next && <p>Next: {review.change_next}</p>}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
       {data.activity.length > 0 && (
         <section className="panel" aria-labelledby="activity-title">
           <h2 id="activity-title">Activity</h2>
@@ -438,6 +548,7 @@ function ProjectDetail({ id }: { id: string }) {
       )}
 
       {sheet === "edit" && <ProjectSheet project={project} onClose={() => setSheet(null)} />}
+      {sheet === "review" && <ReviewSheet kind="project" subject={{ project: project.id }} onClose={() => setSheet(null)} onSaved={() => reload()} />}
       {sheet === "complete" && (
         <ConfirmSheet
           title="Complete this project?"
@@ -456,6 +567,203 @@ function ProjectDetail({ id }: { id: string }) {
           onClose={() => setSheet(null)}
         />
       )}
+    </section>
+  );
+}
+
+function Timeline({ project, tasks, milestones, today }: { project: Project; tasks: Task[]; milestones: Milestone[]; today: string }) {
+  type Row = { date: string; kind: "start" | "deadline" | "milestone" | "task" | "today"; title: string; done?: boolean; id?: string };
+  const rows: Row[] = [
+    ...(project.start_date ? [{ date: project.start_date, kind: "start" as const, title: "Project starts" }] : []),
+    ...(project.deadline ? [{ date: project.deadline, kind: "deadline" as const, title: "Deadline" }] : []),
+    ...milestones.filter((m) => m.target_date).map((m) => ({ date: m.target_date!, kind: "milestone" as const, title: m.title, done: m.status === "done" })),
+    ...tasks.filter((t) => t.due_date && t.status !== "cancelled").map((t) => ({ date: t.due_date!, kind: "task" as const, title: t.title, done: t.status === "done", id: t.id })),
+    { date: today, kind: "today" as const, title: "Today" },
+  ].sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "today" ? -1 : 0));
+  const undated = tasks.filter((t) => !t.due_date && !["done", "cancelled"].includes(t.status)).length;
+  const app = useApp();
+  if (rows.length === 1) {
+    return <p className="inline-empty">Add a start date, deadline, milestone dates or task due dates to see the project over time.</p>;
+  }
+  return (
+    <>
+      <ol className="project-timeline">
+        {rows.map((row, index) => (
+          <li key={`${row.kind}-${row.id ?? row.title}-${index}`} className={`tl-${row.kind} ${row.done ? "done" : ""} ${!row.done && row.date < today && row.kind !== "start" && row.kind !== "today" ? "overdue" : ""}`}>
+            <time dateTime={row.date}>{formatDate(row.date)}</time>
+            {row.id ? (
+              <button type="button" className="text-button" onClick={() => app.openTask(row.id!)}>
+                {row.title}
+              </button>
+            ) : (
+              <span>
+                {row.kind === "milestone" && <Icon name="flag" size={14} />} {row.title}
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+      {undated > 0 && <p className="hint">{undated} open task{undated === 1 ? " has" : "s have"} no due date and are not shown.</p>}
+    </>
+  );
+}
+
+const RESOURCE_KIND: Record<ProjectResource["kind"], string> = { link: "Link", file: "File", doc: "Document", design: "Design", repo: "Repository", reference: "Reference" };
+
+function Resources({ project, resources, onChange }: { project: Project; resources: ProjectResource[]; onChange: () => void }) {
+  const app = useApp();
+  const [adding, setAdding] = useState(false);
+  const [label, setLabel] = useState("");
+  const [kind, setKind] = useState<ProjectResource["kind"]>("link");
+  const [url, setUrl] = useState("");
+  const [file, setFile] = useState<{ id: string; name: string } | null>(null);
+  const form = useSubmit();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!label.trim()) return form.setFields({ label: "Name the resource." });
+    if (!file && !url.startsWith("https://")) return form.setFields({ url: "Add an https:// link or upload a file." });
+    const saved = await form.run(
+      (key) => post("/project-resources", { project: project.id, label: label.trim(), kind: file && kind === "link" ? "file" : kind, url: file ? "" : url, attachment: file?.id ?? null }, { idempotencyKey: key }),
+      "Resource added",
+    );
+    if (saved) {
+      setLabel("");
+      setUrl("");
+      setFile(null);
+      setAdding(false);
+      onChange();
+    }
+  }
+  async function archive(resource: ProjectResource) {
+    try {
+      await post(`/project-resources/${resource.id}/archive`);
+      onChange();
+    } catch (err) {
+      app.toast(err instanceof Error ? err.message : "Could not remove", "error");
+    }
+  }
+  return (
+    <section className="panel" aria-labelledby="resources-title">
+      <div className="group-head">
+        <h2 id="resources-title">Resources</h2>
+        {!adding && (
+          <button type="button" className="text-button" onClick={() => setAdding(true)}>
+            Add
+          </button>
+        )}
+      </div>
+      {resources.length === 0 && !adding && <p className="inline-empty">Links, documents, designs and repositories this project uses.</p>}
+      <ul className="link-list">
+        {resources.map((resource) => (
+          <li key={resource.id} className="link-row">
+            <span className="tag">{RESOURCE_KIND[resource.kind]}</span>
+            {resource.attachment_url ? (
+              <AttachmentLink url={resource.attachment_url} name={resource.label} />
+            ) : (
+              <a href={resource.url} target="_blank" rel="noreferrer noopener">
+                {resource.label}
+              </a>
+            )}
+            <button type="button" className="text-button" onClick={() => archive(resource)} aria-label={`Archive ${resource.label}`}>
+              Archive
+            </button>
+          </li>
+        ))}
+      </ul>
+      {adding && (
+        <form className="form compact" onSubmit={submit} noValidate>
+          <div className="field-row">
+            <Field label="Name" error={form.fields.label}>
+              <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={160} />
+            </Field>
+            <Field label="Kind">
+              <select value={kind} onChange={(e) => setKind(e.target.value as ProjectResource["kind"])}>
+                {(Object.keys(RESOURCE_KIND) as ProjectResource["kind"][]).map((value) => (
+                  <option key={value} value={value}>
+                    {RESOURCE_KIND[value]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          {file ? (
+            <p className="hint">
+              {file.name}{" "}
+              <button type="button" className="text-button" onClick={() => setFile(null)}>
+                Remove
+              </button>
+            </p>
+          ) : (
+            <div className="field-row">
+              <Field label="Link" optional error={form.fields.url}>
+                <input type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" />
+              </Field>
+              <div className="field">
+                <span className="field-label">or</span>
+                <UploadButton label="Upload a file" onUploaded={(attachment) => (setFile({ id: attachment.id, name: attachment.filename }), setLabel((current) => current || attachment.filename))} />
+              </div>
+            </div>
+          )}
+          <FormActions busy={form.busy} error={form.error} submitLabel="Add resource" onCancel={() => setAdding(false)} />
+        </form>
+      )}
+    </section>
+  );
+}
+
+function Decisions({ project, decisions, onChange }: { project: Project; decisions: JournalEntry[]; onChange: () => void }) {
+  const app = useApp();
+  const [adding, setAdding] = useState(false);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const form = useSubmit();
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!title.trim()) return form.setFields({ title: "What did you decide?" });
+    const saved = await form.run(
+      (key) => post("/journal", { kind: "decision", title: title.trim(), body, local_date: app.today, project: project.id }, { idempotencyKey: key }),
+      "Decision recorded",
+    );
+    if (saved) {
+      setTitle("");
+      setBody("");
+      setAdding(false);
+      onChange();
+    }
+  }
+  return (
+    <section className="panel" aria-labelledby="decisions-title">
+      <div className="group-head">
+        <h2 id="decisions-title">Decisions and notes log</h2>
+        {!adding && (
+          <button type="button" className="text-button" onClick={() => setAdding(true)}>
+            Record a decision
+          </button>
+        )}
+      </div>
+      {decisions.length === 0 && !adding && <p className="inline-empty">Dated decisions and their reasons. Editing keeps the earlier wording.</p>}
+      {adding && (
+        <form className="form compact" onSubmit={submit} noValidate>
+          <Field label="Decision" error={form.fields.title}>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={180} placeholder="e.g. Use Postgres full-text search, not a vector DB" />
+          </Field>
+          <Field label="Why" optional>
+            <textarea rows={3} value={body} onChange={(e) => setBody(e.target.value)} />
+          </Field>
+          <FormActions busy={form.busy} error={form.error} submitLabel="Record" onCancel={() => setAdding(false)} />
+        </form>
+      )}
+      <ol className="history-list">
+        {decisions.map((entry) => (
+          <li key={entry.id}>
+            <b>{entry.title}</b>
+            <span>
+              {entry.kind === "decision" ? "Decision" : entry.kind} · {formatDate(entry.local_date)}
+            </span>
+            {entry.body && <p className="prewrap">{entry.body}</p>}
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

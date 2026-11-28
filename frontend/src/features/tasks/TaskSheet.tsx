@@ -5,7 +5,9 @@ import { ErrorState, Icon, Loading, Sheet } from "../../components/ui";
 import { ApiError, api, newId, patch, post } from "../../lib/api";
 import { PRIORITIES, STATUS_LABEL, deferOptions, dueLabel, isOpen, priorityLabel } from "../../lib/tasks";
 import { addDays, durationLabel } from "../../lib/time";
-import type { ChecklistItem, Entry, Goal, Milestone, Project, Roadmap, RoadmapNode, Task } from "../../lib/types";
+import { WEEKDAY_SHORT } from "../../lib/labels";
+import type { ChecklistItem, Entry, Goal, Milestone, Project, Repeat, Roadmap, RoadmapNode, Task } from "../../lib/types";
+import { TaskWorkspace } from "./TaskWorkspace";
 
 export type TaskSheetMode = "view" | "edit";
 
@@ -22,6 +24,11 @@ type Draft = {
   project: string;
   goal: string;
   milestone: string;
+  parent: string;
+  repeat: Repeat;
+  repeat_interval: string;
+  repeat_weekdays: number[];
+  repeat_until: string;
 };
 
 const EDITABLE_STATUSES = ["backlog", "todo", "in_progress", "in_review", "blocked", "done"];
@@ -40,8 +47,22 @@ function draftOf(task: Partial<Task> | null): Draft {
     project: task?.project ?? "",
     goal: task?.goal ?? "",
     milestone: task?.milestone ?? "",
+    parent: task?.parent ?? "",
+    repeat: (task?.repeat ?? "") as Repeat,
+    repeat_interval: String(task?.repeat_interval ?? 1),
+    repeat_weekdays: task?.repeat_weekdays ?? [],
+    repeat_until: task?.repeat_until ?? "",
   };
 }
+
+const REPEAT_LABEL: Record<Repeat, string> = {
+  "": "Does not repeat",
+  daily: "Every day",
+  weekdays: "On chosen days",
+  weekly: "Every week",
+  monthly: "Every month",
+  yearly: "Every year",
+};
 
 /** Create, view and act on one task. Every field but the title is optional. */
 export function TaskSheet({
@@ -124,7 +145,6 @@ function TaskForm({
       setFields({ title: "Give the task a title." });
       return;
     }
-    setBusy(true);
     setError("");
     setFields({});
     const body = {
@@ -139,7 +159,21 @@ function TaskForm({
       project: draft.project || null,
       goal: draft.goal || null,
       milestone: draft.milestone || null,
+      ...(draft.parent ? { parent: draft.parent } : {}),
+      repeat: draft.parent ? "" : draft.repeat,
+      repeat_interval: Math.max(1, Number(draft.repeat_interval) || 1),
+      repeat_weekdays: draft.repeat === "weekdays" ? draft.repeat_weekdays : [],
+      repeat_until: draft.repeat && draft.repeat_until ? draft.repeat_until : null,
     };
+    if (draft.repeat && !draft.due_date) {
+      setFields({ due_date: "A repeating task needs a first due date." });
+      return;
+    }
+    if (draft.repeat === "weekdays" && draft.repeat_weekdays.length === 0) {
+      setFields({ repeat_weekdays: "Choose at least one day." });
+      return;
+    }
+    setBusy(true);
     try {
       const saved = task
         ? await patch<Task>(`/tasks/${task.id}`, body)
@@ -226,6 +260,54 @@ function TaskForm({
         <input type="date" aria-label="Due date" value={draft.due_date} onChange={(event) => set("due_date", event.target.value)} />
         {fields.due_date && <small className="form-error">{fields.due_date}</small>}
       </fieldset>
+      {draft.parent ? (
+        <p className="hint">This is a subtask. It has its own status, time and evidence.</p>
+      ) : (
+        <fieldset className="field">
+          <legend>Repeat</legend>
+          <select aria-label="Repeat" value={draft.repeat} onChange={(event) => set("repeat", event.target.value as Repeat)}>
+            {(Object.keys(REPEAT_LABEL) as Repeat[]).map((value) => (
+              <option key={value || "none"} value={value}>{REPEAT_LABEL[value]}</option>
+            ))}
+          </select>
+          {draft.repeat === "weekdays" && (
+            <div className="chip-row" role="group" aria-label="Days">
+              {WEEKDAY_SHORT.map((label, index) => {
+                const day = index + 1;
+                const chosen = draft.repeat_weekdays.includes(day);
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    className="chip small"
+                    aria-pressed={chosen}
+                    onClick={() => set("repeat_weekdays", chosen ? draft.repeat_weekdays.filter((d) => d !== day) : [...draft.repeat_weekdays, day])}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {fields.repeat_weekdays && <small className="form-error">{fields.repeat_weekdays}</small>}
+          {draft.repeat && draft.repeat !== "weekdays" && (
+            <div className="field-row">
+              <label className="field">
+                <span>Every</span>
+                <input type="number" min={1} max={365} inputMode="numeric" value={draft.repeat_interval} onChange={(event) => set("repeat_interval", event.target.value)} />
+              </label>
+              <label className="field">
+                <span>Until <small className="optional">optional</small></span>
+                <input type="date" value={draft.repeat_until} onChange={(event) => set("repeat_until", event.target.value)} />
+              </label>
+            </div>
+          )}
+          {draft.repeat && (
+            <small className="hint">Each occurrence is kept separately. Finishing or skipping one creates the next.</small>
+          )}
+          {fields.repeat && <small className="form-error">{fields.repeat}</small>}
+        </fieldset>
+      )}
       <div className="field-row">
         <label className="field">
           <span>Estimate (minutes)</span>
@@ -561,6 +643,8 @@ function TaskActions({
     task.due_date ? `Due ${dueLabel(task.due_date, app.today)}` : null,
     task.priority ? `${priorityLabel(task.priority)} priority` : null,
     task.estimated_minutes ? `~${durationLabel(task.estimated_minutes)}` : null,
+    task.repeat ? `Repeats ${REPEAT_LABEL[task.repeat as Repeat].toLowerCase()} (occurrence ${task.occurrence ?? 1})` : null,
+    task.waiting_on ? `Waiting on ${task.waiting_on} task${task.waiting_on === 1 ? "" : "s"}` : null,
   ].filter(Boolean);
 
   return (
@@ -585,6 +669,7 @@ function TaskActions({
         )}
       </div>
       <Checklist task={task} onChange={onChange} />
+      <TaskWorkspace task={task} />
 
       {!archived && (
         <>
