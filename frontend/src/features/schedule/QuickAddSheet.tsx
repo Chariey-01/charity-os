@@ -31,12 +31,12 @@ export function QuickAddSheet({ defaults, onClose }: { defaults: QuickAddDefault
   const [from, setFrom] = useState("06:00");
   const [until, setUntil] = useState("22:00");
   const [proposal, setProposal] = useState<number | null>(null);
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(defaults.notes ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [overlap, setOverlap] = useState<ApiError | null>(null);
 
-  const range = useMemo(() => localRange(date, start, end), [date, start, end]);
+  const range = useMemo(() => localRange(date || app.today, start, end), [date, start, end, app.today]);
   const duration = (hhmmToMinutes(end) - hhmmToMinutes(start) + 1440) % 1440 || 1440;
 
   function chooseArea(next: string | null) {
@@ -76,6 +76,7 @@ export function QuickAddSheet({ defaults, onClose }: { defaults: QuickAddDefault
         title,
         area,
         fixed, priority, tracking,
+        description: defaults.description ?? "",
         notes,
         task: defaults.task ?? null,
         roadmap_node: defaults.roadmap_node ?? null,
@@ -102,6 +103,10 @@ export function QuickAddSheet({ defaults, onClose }: { defaults: QuickAddDefault
       setError("Give the activity a title.");
       return;
     }
+    if (!date || !start || !end) {
+      setError("Choose a date, start time and end time.");
+      return;
+    }
     if (!busy && !overlap) save(false);
   }
 
@@ -123,6 +128,7 @@ export function QuickAddSheet({ defaults, onClose }: { defaults: QuickAddDefault
     <Sheet title="Quick add" onClose={onClose}>
       <form className="quick-add" onSubmit={submit} onChange={() => setOverlap(null)} noValidate>
         <fieldset disabled={busy} className="planning-form">
+        {defaults.description && <p className="eyebrow">{defaults.description}</p>}
         <label className="field">
           <span>Title</span>
           <input
@@ -177,7 +183,7 @@ export function QuickAddSheet({ defaults, onClose }: { defaults: QuickAddDefault
               step={300}
               onChange={(event) => {
                 const next = event.target.value;
-                setEnd(minutesToHHMM(hhmmToMinutes(next) + duration));
+                if (next) setEnd(minutesToHHMM(hhmmToMinutes(next) + (start && end ? duration : 60)));
                 setStart(next);
               }}
               required
@@ -193,6 +199,7 @@ export function QuickAddSheet({ defaults, onClose }: { defaults: QuickAddDefault
             <button
               key={minutes}
               type="button"
+              disabled={!start}
               className={`chip small ${duration === minutes ? "active" : ""}`}
               aria-pressed={duration === minutes}
               onClick={() => setEnd(minutesToHHMM(hhmmToMinutes(start) + minutes))}
@@ -202,8 +209,8 @@ export function QuickAddSheet({ defaults, onClose }: { defaults: QuickAddDefault
           ))}
         </div>
         <p className="hint" aria-live="polite">
-          {durationLabel(duration)}
-          {range.crossesMidnight ? " · ends the next day" : ""}
+          {start && end ? durationLabel(duration) : "Choose both times"}
+          {start && end && range.crossesMidnight ? " · ends the next day" : ""}
         </p>
 
         <PlanningFields {...{ fixed, priority, setFixed, setPriority }} />

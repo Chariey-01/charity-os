@@ -11,6 +11,7 @@ const SECTION_TAB: Record<string, Tab> = {
   vision: "plan",
   goals: "plan",
   applications: "plan",
+  meals: "plan",
   projects: "plan",
   roadmaps: "plan",
   challenges: "plan",

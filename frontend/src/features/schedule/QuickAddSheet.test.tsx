@@ -115,3 +115,15 @@ test("a proposed slot is read-only until accepted and preserves priority", async
     priority: 3, fixed: false, start_local: `${TODAY}T10:30`, end_local: `${TODAY}T11:30`,
   });
 });
+
+test("clearing the date of an overnight plan does not save or crash", async () => {
+  const api = mockApi();
+  render(<App />);
+  const form = within(await openQuickAdd());
+  fireEvent.change(form.getByLabelText("Title"), { target: { value: "Rest" } });
+  fireEvent.change(form.getByLabelText("Start"), { target: { value: "23:30" } });
+  fireEvent.change(form.getByLabelText("Date"), { target: { value: "" } });
+  fireEvent.click(form.getByText("Save"));
+  expect(await form.findByRole("alert")).toHaveTextContent("Choose a date");
+  expect(api.writes()).toHaveLength(0);
+});

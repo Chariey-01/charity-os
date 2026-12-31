@@ -397,6 +397,8 @@ export type RoadmapNode = {
 };
 
 export type QuickAddDefaults = {
+  description?: string;
+  notes?: string;
   fixed?: boolean;
   priority?: number;
   duration?: number;

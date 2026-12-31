@@ -1,3 +1,4 @@
+import { WeekMeals } from "../features/plan/WeekMeals";
 import { Applications } from "../features/plan/Applications";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -306,6 +307,7 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
     reviews: () => <ReviewsScreen route={route} />,
     community: () => <CommunityScreen route={route} />,
     notifications: () => <NotificationsScreen />,
+    meals: () => <WeekMeals />,
     applications: () => <Applications />,
     wellbeing: () => <WellbeingScreen route={route} />,
     me: () => <MeScreen />,

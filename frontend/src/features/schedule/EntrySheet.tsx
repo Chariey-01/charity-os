@@ -137,6 +137,7 @@ function EntryDetail({
       {entry.task_title && <p className="linked">Task: {entry.task_title}{isTaskDone(entry.task_status) ? " ✓" : ""}</p>}
       {entry.roadmap_node_title && <p className="linked">Roadmap: {entry.roadmap_node_title}</p>}
       {entry.outcome && <p className="note"><b>Outcome</b> {entry.outcome}</p>}
+      {entry.description && <p className="note">{entry.description}</p>}
       {entry.notes && <p className="note"><b>Notes</b> {entry.notes}</p>}
 
       <div className="action-grid">
@@ -326,6 +327,7 @@ function MoveForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
   const duration = hhmmToMinutes(end) - hhmmToMinutes(start);
 
   function nudge(minutes: number, days = 0) {
+    if (!date || !start || !end) return setError("Choose a date and both times.");
     const length = (duration + 1440) % 1440 || 60;
     const startMinutes = hhmmToMinutes(start) + minutes;
     const dayShift = days + Math.floor(startMinutes / 1440);
@@ -335,6 +337,7 @@ function MoveForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
   }
 
   async function save(allowOverlap = false) {
+    if (!date || !start || !end) return setError("Choose a date and both times.");
     setBusy(true);
     setError("");
     const range = localRange(date, start, end);
