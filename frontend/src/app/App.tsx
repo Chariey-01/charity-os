@@ -1,3 +1,4 @@
+import { Applications } from "../features/plan/Applications";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "../components/ui";
@@ -56,6 +57,7 @@ const NAV = [
   { tab: "tasks", label: "Tasks", icon: "tasks" },
   { tab: "schedule", label: "Schedule", icon: "schedule" },
   { tab: "plan", label: "Plan", icon: "plan" },
+  { tab: "insights", label: "Insights", icon: "insights" },
   { tab: "me", label: "Me", icon: "me" },
 ] as const;
 
@@ -304,6 +306,7 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
     reviews: () => <ReviewsScreen route={route} />,
     community: () => <CommunityScreen route={route} />,
     notifications: () => <NotificationsScreen />,
+    applications: () => <Applications />,
     wellbeing: () => <WellbeingScreen route={route} />,
     me: () => <MeScreen />,
     journey: () => <JourneyScreen />,

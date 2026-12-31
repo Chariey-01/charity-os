@@ -18,6 +18,7 @@ from . import (
 
 router = DefaultRouter(trailing_slash=False)
 for prefix, view in (
+    ("applications", growth_views.ApplicationViewSet),
     ("challenges", views.ChallengeViewSet),
     ("areas", views.AreaViewSet),
     ("capacities", views.CapacityViewSet),

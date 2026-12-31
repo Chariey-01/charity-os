@@ -15,6 +15,31 @@ import { ShareSheet } from "../community/SocialScreens";
 import { GOAL_HORIZON_LABEL as HORIZON_LABEL, PRIORITY_LABEL } from "../../lib/labels";
 import type { ActivityEvent, CheckIn, Evidence, Goal, GoalStatus, Milestone, Project, ReviewSummary, Roadmap, Task, VisionItem } from "../../lib/types";
 
+const suggestions = [
+  "Find a signature fragrance",
+  "Experiment with a new hairstyle",
+  "Maintain balanced 80/20 eating habits",
+  "Improve skincare",
+  "Refresh professional profile pictures",
+  "Declutter the camera roll",
+  "Unfollow comparison triggers",
+  "Improve savings habits",
+  "Aim for eight hours of sleep",
+  "Maintain consistent exercise",
+  "Establish healthy boundaries",
+  "Learn five new meals",
+  "Learn a new language",
+  "Establish a clearer life direction",
+  "Read more books",
+  "Improve daily water intake",
+  "Improve posture",
+  "Develop additional income sources",
+  "Schedule solo dates",
+  "Make independent decisions confidently",
+  "Kenyan coast / Diani",
+  "Zanzibar"
+];
+
 const CADENCE_LABEL: Record<Goal["review_cadence"], string> = {
   none: "No scheduled review",
   weekly: "Every week",
@@ -214,6 +239,19 @@ export function GoalSheet({ goal, defaults, onClose }: { goal: Goal | null; defa
   return (
     <Sheet title={goal ? "Edit goal" : "New goal"} onClose={onClose}>
       <form className="form" onSubmit={submit} noValidate>
+        {!goal && !draft.title && <label className="field">
+          2027 ideas
+          <select value="" onChange={e => {
+            const title = e.target.value;
+            const travel = ["Kenyan coast / Diani", "Zanzibar"].includes(title);
+            setDraft(current => ({ ...current, title, ...(travel ? {
+              kind: "measurable" as const, metric_unit: "KSh saved", baseline_value: "0",
+            } : {}) }));
+          }}>
+            <option value="">Choose an idea or write your own</option>
+            {suggestions.map(item => <option key={item}>{item}</option>)}
+          </select>
+        </label>}
         <Field label="Goal" error={form.fields.title}>
           <input value={draft.title} onChange={(e) => set("title", e.target.value)} maxLength={160} autoFocus placeholder="e.g. Land my first AI engineering role" />
         </Field>

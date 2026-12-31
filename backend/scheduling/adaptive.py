@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-
 DEFAULT_DAY_START = 6 * 60
 DEFAULT_DAY_END = 22 * 60
 DEFAULT_BUFFER = 10
@@ -32,7 +31,13 @@ def _fits(start, duration, occupied, window):
     return not any(_overlaps(slot, taken) for taken in occupied)
 
 
-def propose_day(blocks, *, day_start=DEFAULT_DAY_START, day_end=DEFAULT_DAY_END, buffer_minutes=DEFAULT_BUFFER):
+def propose_day(
+    blocks,
+    *,
+    day_start=DEFAULT_DAY_START,
+    day_end=DEFAULT_DAY_END,
+    buffer_minutes=DEFAULT_BUFFER,
+):
     """Return a proposal for one local day.
 
     Each block needs id, title, start_minute, duration_minutes, and fixed.
@@ -47,7 +52,13 @@ def propose_day(blocks, *, day_start=DEFAULT_DAY_START, day_end=DEFAULT_DAY_END,
 
     fixed = [block for block in source if block.get("fixed")]
     flexible = [block for block in source if not block.get("fixed")]
-    flexible.sort(key=lambda block: (-int(block.get("priority") or 0), int(block["start_minute"]), str(block["id"])))
+    flexible.sort(
+        key=lambda block: (
+            -int(block.get("priority") or 0),
+            int(block["start_minute"]),
+            str(block["id"]),
+        )
+    )
 
     conflicts = []
     occupied = []
@@ -61,18 +72,22 @@ def propose_day(blocks, *, day_start=DEFAULT_DAY_START, day_end=DEFAULT_DAY_END,
             and str(other["id"]) < str(block["id"])
         ]
         if slot[0] < window[0] or slot[1] > window[1]:
-            conflicts.append({
-                "id": block["id"],
-                "kind": "outside_window",
-                "reason": "Fixed commitment sits outside the planning window and was left unchanged.",
-            })
+            conflicts.append(
+                {
+                    "id": block["id"],
+                    "kind": "outside_window",
+                    "reason": "Fixed commitment sits outside the planning window and was left unchanged.",
+                }
+            )
         if clash:
-            conflicts.append({
-                "id": block["id"],
-                "kind": "fixed_overlap",
-                "with": clash,
-                "reason": "Two fixed commitments overlap. Neither was moved.",
-            })
+            conflicts.append(
+                {
+                    "id": block["id"],
+                    "kind": "fixed_overlap",
+                    "with": clash,
+                    "reason": "Two fixed commitments overlap. Neither was moved.",
+                }
+            )
         occupied.append(slot)
 
     placed = []
@@ -92,24 +107,28 @@ def propose_day(blocks, *, day_start=DEFAULT_DAY_START, day_end=DEFAULT_DAY_END,
                     break
                 cursor += 5
         if chosen is None:
-            unscheduled.append({
-                "id": block["id"],
-                "title": block.get("title", ""),
-                "reason": "No open slot long enough remains in the planning window.",
-            })
+            unscheduled.append(
+                {
+                    "id": block["id"],
+                    "title": block.get("title", ""),
+                    "reason": "No open slot long enough remains in the planning window.",
+                }
+            )
             continue
         occupied.append((chosen, chosen + duration))
         if buffer_minutes and chosen + duration + buffer_minutes <= window[1]:
             occupied.append((chosen + duration, chosen + duration + buffer_minutes))
         if chosen != preferred:
-            moves.append({
-                "id": block["id"],
-                "title": block.get("title", ""),
-                "from_minute": preferred,
-                "to_minute": chosen,
-                "duration_minutes": duration,
-                "reason": "Moved into the earliest open slot that fits. Fixed commitments were not moved.",
-            })
+            moves.append(
+                {
+                    "id": block["id"],
+                    "title": block.get("title", ""),
+                    "from_minute": preferred,
+                    "to_minute": chosen,
+                    "duration_minutes": duration,
+                    "reason": "Moved into the earliest open slot that fits. Fixed commitments were not moved.",
+                }
+            )
         placed.append({**block, "start_minute": chosen})
 
     return {
@@ -123,7 +142,9 @@ def propose_day(blocks, *, day_start=DEFAULT_DAY_START, day_end=DEFAULT_DAY_END,
     }
 
 
-def one_weekly_outing(*, weekday, activity, location="", budget=None, duration_minutes=120):
+def one_weekly_outing(
+    *, weekday, activity, location="", budget=None, duration_minutes=120
+):
     """One reward outing. weekday 0 is Monday; Sunday is 6.
 
     Skipping it is not a failure.

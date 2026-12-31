@@ -440,3 +440,20 @@ def test_service_validation_errors_are_400_not_500(client, user, areas):
     assert first.status_code == 201
     assert second.status_code == 400
     assert second.json()["error"]["message"] == "A focus session is already open."
+
+
+def test_week_skips_and_partial_effort_do_not_inflate_completions(client):
+    first = add(client, "Optional", "2026-11-24T07:00", "2026-11-24T08:00")
+    second = add(client, "Study", "2026-11-24T08:00", "2026-11-24T09:00")
+    client.post(f"/api/v1/schedule-entries/{first['id']}/skip")
+    client.post(
+        f"/api/v1/schedule-entries/{second['id']}/complete",
+        {"partial": True, "outcome": "One chapter"},
+        format="json",
+    )
+    data = client.get("/api/v1/insights?period=7d").json()
+    assert data["totals"]["partially_completed"] == 1
+    assert data["week"]["completed"] == 0
+    assert data["week"]["planned"] == 1
+    assert data["schedule_weekly"][-1]["completed"] == 0
+    assert data["schedule_weekly"][-1]["planned"] == 1

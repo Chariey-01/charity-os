@@ -729,6 +729,8 @@ function TaskActions({
                         title: task.title,
                         area: task.area ?? null,
                         task: task.id,
+                        priority: task.priority,
+                        duration: task.estimated_minutes ?? undefined,
                         roadmap_node: task.roadmap_item ?? null,
                         date: task.due_date && task.due_date >= app.today ? task.due_date : app.today,
                         tracking: task.is_deep_work_default ? "focus" : undefined,

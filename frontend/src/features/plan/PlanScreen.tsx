@@ -33,6 +33,11 @@ export function PlanScreen() {
         <small>{vision.data ? `${vision.data.filter((v) => v.status === "active").length} on your vision board` : <Pending />}</small>
       </a>
 
+      <a className="chain-card" href="#/applications">
+        <span className="chain-step"><Icon name="tasks" /> Job applications</span>
+        <b>Opportunities and interviews</b>
+        <small>Track deadlines, follow-ups and outcomes</small>
+      </a>
       <a className="chain-card" href="#/goals">
         <span className="chain-step">
           <Icon name="goal" /> Goals

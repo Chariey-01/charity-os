@@ -1,76 +1,76 @@
-"""Night-before planning. Proposes a schedule and does not save it."""
+"""Read-only previews. The normal entry writer rechecks conflicts under lock."""
 
-from datetime import datetime
+from datetime import date
 from zoneinfo import ZoneInfo
 
-from django.utils import timezone as dj_timezone
+from rest_framework import serializers
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from scheduling import insights as insight_service
+from scheduling import insights
 from scheduling.adaptive import propose_day
 from scheduling.models import ScheduleEntry
 
-from .schedule_views import parse_day
+from .schedule_views import LocalDateTimeField, entries_between
+
+
+class Candidate(serializers.Serializer):
+    id = serializers.CharField(max_length=80, required=False)
+    title = serializers.CharField(max_length=200)
+    start_local = LocalDateTimeField()
+    duration_minutes = serializers.IntegerField(min_value=5, max_value=960)
+    priority = serializers.IntegerField(min_value=0, max_value=3, default=0)
+    fixed = serializers.BooleanField(default=False)
+
+
+class Preview(serializers.Serializer):
+    date = serializers.DateField(required=False)
+    add = Candidate(many=True, max_length=50, default=list)
+    day_start = serializers.IntegerField(min_value=0, max_value=1439, default=360)
+    day_end = serializers.IntegerField(min_value=1, max_value=1440, default=1320)
 
 
 @api_view(["POST"])
 def propose_schedule(request):
-    """Fit new activities around one day's existing entries.
-
-    The response is a proposal. Nothing is written, completed, or deleted.
-    Existing entries are treated as fixed so a proposal cannot move them.
-    """
+    serializer = Preview(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
     user = request.user
-    payload = request.data if isinstance(request.data, dict) else {}
-    raw_date = payload.get("date")
-    local_date = insight_service.user_today(user) if not raw_date else parse_day(raw_date)
-    existing = ScheduleEntry.objects.filter(user=user, local_date=local_date).exclude(
-        status__in=(
-            ScheduleEntry.Status.CANCELLED,
-            ScheduleEntry.Status.RESCHEDULED,
-        )
-    )
+    day = data.get("date") or insights.user_today(user)
+    if day in (date.min, date.max) or data["day_start"] >= data["day_end"]:
+        raise serializers.ValidationError("Choose a valid day and a later end time.")
+    zone = ZoneInfo(user.timezone)
     blocks = []
-    for entry in existing:
-        zone = ZoneInfo(entry.timezone_name or user.timezone or "Africa/Nairobi")
-        local = dj_timezone.localtime(entry.start_at, zone)
-        blocks.append(
-            {
-                "id": str(entry.id),
-                "title": entry.title,
-                "start_minute": local.hour * 60 + local.minute,
-                "duration_minutes": max(5, round(entry.planned_seconds / 60)),
-                "fixed": True,
-                "priority": 0,
-            }
+    for entry in entries_between(user, day, day).filter(
+        status__in=ScheduleEntry.OPEN_STATUSES
+    ):
+        start = entry.start_at.astimezone(zone)
+        end = entry.end_at.astimezone(zone)
+        first = 0 if start.date() < day else start.hour * 60 + start.minute
+        last = (
+            1440
+            if end.date() > day
+            else end.hour * 60 + end.minute + int(bool(end.second or end.microsecond))
         )
-    for item in payload.get("add") or []:
-        if not isinstance(item, dict):
-            return Response({"detail": "Each added activity must be an object."}, status=400)
-        try:
-            start = datetime.fromisoformat(str(item["start_local"]))
-            duration = int(item["duration_minutes"])
-        except (KeyError, TypeError, ValueError):
-            return Response(
-                {"detail": "Added activities need start_local and duration_minutes."},
-                status=400,
+        blocks.append(
+            dict(
+                id=str(entry.pk),
+                title=entry.title,
+                start_minute=first,
+                duration_minutes=max(1, last - first),
+                fixed=True,
+                priority=entry.priority,
             )
-        if start.tzinfo is not None:
-            return Response({"detail": "start_local must be a wall-clock time without an offset."}, status=400)
-        if duration < 5 or duration > 16 * 60:
-            return Response({"detail": "Duration must be between 5 and 960 minutes."}, status=400)
-        blocks.append(
-            {
-                "id": str(item.get("id") or item.get("title") or "new")[:80],
-                "title": str(item.get("title") or "New activity")[:200],
-                "start_minute": start.hour * 60 + start.minute,
-                "duration_minutes": duration,
-                "fixed": bool(item.get("fixed")),
-                "priority": int(item.get("priority") or 0),
-            }
         )
-    proposal = propose_day(blocks)
-    proposal["date"] = str(local_date)
-    proposal["persisted"] = False
-    return Response(proposal)
+    ids = {block["id"] for block in blocks}
+    for index, item in enumerate(data["add"]):
+        start = item.pop("start_local")
+        item.setdefault("id", f"candidate-{index}")
+        if start.date() != day or item["id"] in ids:
+            raise serializers.ValidationError(
+                "Use distinct activities on the selected date."
+            )
+        ids.add(item["id"])
+        blocks.append({**item, "start_minute": start.hour * 60 + start.minute})
+    proposal = propose_day(blocks, day_start=data["day_start"], day_end=data["day_end"])
+    return Response({**proposal, "date": str(day), "persisted": False})

@@ -16,6 +16,7 @@ from growth.models import (
     ActivityEvent,
     Goal,
     GoalDependency,
+    JobApplication,
     JournalEntry,
     Milestone,
     Project,
@@ -571,3 +572,23 @@ GROWTH_ROUTES = (
     ("journal", JournalViewSet),
 )
 
+
+
+class ApplicationSerializer(s.OwnedModelSerializer):
+    class Meta:
+        model = JobApplication
+        exclude = ["user"]
+
+    def validate_link(self, value):
+        if value and not value.lower().startswith(("https://", "http://")):
+            raise serializers.ValidationError("Use an HTTP or HTTPS application link.")
+        return value
+
+
+class ApplicationViewSet(OwnedViewSet):
+    queryset = JobApplication.objects.all()
+    serializer_class = ApplicationSerializer
+    http_method_names = ["get", "post", "patch", "head", "options"]
+
+    def get_queryset(self):
+        return super().get_queryset().order_by("-updated_at")

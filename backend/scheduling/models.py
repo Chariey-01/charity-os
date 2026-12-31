@@ -51,6 +51,8 @@ class ScheduleEntry(models.Model):
         on_delete=models.CASCADE,
         related_name="schedule_entries",
     )
+    fixed = models.BooleanField(default=False)
+    priority = models.PositiveSmallIntegerField(default=0)
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, default="")
     area = models.ForeignKey(

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 export type Route = { path: string[]; params: URLSearchParams };
 
-export const TABS = ["today", "tasks", "schedule", "plan", "me"] as const;
+export const TABS = ["today", "tasks", "schedule", "plan", "insights", "me"] as const;
 export type Tab = (typeof TABS)[number];
 
 /** Screens reached through a hub keep that hub's tab highlighted. */
@@ -10,6 +10,7 @@ const SECTION_TAB: Record<string, Tab> = {
   plan: "plan",
   vision: "plan",
   goals: "plan",
+  applications: "plan",
   projects: "plan",
   roadmaps: "plan",
   challenges: "plan",
@@ -20,7 +21,7 @@ const SECTION_TAB: Record<string, Tab> = {
   community: "me",
   notifications: "me",
   journey: "me",
-  insights: "me",
+  insights: "insights",
   profile: "me",
   partners: "me",
   feedback: "me",

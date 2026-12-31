@@ -80,6 +80,12 @@ export function ScheduleScreen({ route }: { route: Route }) {
           </button>
         </div>
       </header>
+      <div className="button-row">
+        <button className="button secondary small" onClick={() => go("day", addDays(app.today, 1))}>Plan tomorrow</button>
+        <button className="button small" onClick={() => app.openQuickAdd({ date, start: "09:00" })}>
+          <Icon name="plus" size={16} /> Add for {formatDate(date, { day: "numeric", month: "short" })}
+        </button>
+      </div>
       <Segmented<View>
         label="Calendar view"
         value={view}

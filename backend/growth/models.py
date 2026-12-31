@@ -583,3 +583,29 @@ class JournalEntry(models.Model):
                 name="growth_journal_kind_valid",
             )
         ]
+
+
+class JobApplication(models.Model):
+    class Stage(models.TextChoices):
+        SAVED = "saved"
+        RESEARCHING = "researching"
+        PREPARING = "preparing"
+        APPLIED = "applied"
+        ASSESSMENT = "assessment"
+        INTERVIEW = "interview"
+        OFFER = "offer"
+        REJECTED = "rejected"
+        WITHDRAWN = "withdrawn"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    company = models.CharField(max_length=160)
+    title = models.CharField(max_length=160)
+    link = models.URLField(max_length=1000, blank=True)
+    status = models.CharField(max_length=20, choices=Stage.choices, default=Stage.SAVED)
+    deadline = models.DateField(null=True, blank=True)
+    submitted = models.DateField(null=True, blank=True)
+    follow_up = models.DateField(null=True, blank=True)
+    interview = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+    updated_at = models.DateTimeField(auto_now=True)

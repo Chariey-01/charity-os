@@ -69,7 +69,8 @@ export function TodayScreen() {
   const done = entries.filter((entry) => DONE.has(entry.status) || entry.status === "skipped");
   const next = upcoming[0];
   const { progress, capacity } = data;
-  const doneCount = progress.completed + progress.partially_completed;
+  const doneCount = progress.completed;
+  const eligible = progress.planned - progress.skipped;
 
   return (
     <section className="screen today" aria-labelledby="today-title">
@@ -89,9 +90,11 @@ export function TodayScreen() {
       </header>
 
       <section className="summary-card" aria-label="Today's progress">
-        <ProgressRing value={doneCount} total={progress.planned} label={`${doneCount} of ${progress.planned} activities done`} />
+        <ProgressRing value={doneCount} total={eligible} label={`${doneCount} of ${eligible} activities done`} />
         <div className="summary-text">
-          <b>{progress.planned ? `${doneCount} of ${progress.planned} done` : "Nothing planned yet"}</b>
+          <b>{eligible ? `${doneCount} of ${eligible} done` : progress.skipped ? "No remaining commitments" : "Nothing planned yet"}</b>
+          {eligible > 0 && <small>{Math.round(100 * doneCount / eligible)}% complete</small>}
+          {(progress.partially_completed > 0 || progress.skipped > 0) && <small>{progress.partially_completed} partly done · {progress.skipped} skipped</small>}
           <small>
             {durationLabel(progress.actual_minutes)} tracked · {durationLabel(progress.planned_minutes)} planned
           </small>
@@ -411,7 +414,7 @@ function TaskProgressCard() {
   if (!data) return null;
   const { weekly, accomplishments } = data;
   return (
-    <a className="panel progress-card" href="#/insights" aria-label="Tasks this week. Open weekly progress.">
+    <a className="panel progress-card" href="#/insights">
       <p className="eyebrow">Tasks this week</p>
       {weekly.planned ? (
         <>
