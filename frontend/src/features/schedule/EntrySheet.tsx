@@ -1,3 +1,5 @@
+import { priorityLabel } from "../../lib/tasks";
+import { PlanningFields } from "./PlanningFields";
 import { FormEvent, useEffect, useState } from "react";
 
 import { EntrySheetMode, useApp } from "../../app/context";
@@ -108,6 +110,7 @@ function EntryDetail({
             <CategoryDot color={entry.color} /> {entry.area_label}
           </span>
         )}
+        <span className="tag">{entry.fixed ? "Fixed" : "Flexible"} · {priorityLabel(entry.priority)}</span>
         {entry.tracking === "focus" && <span className="tag">Focus timer</span>}
       </div>
       <p className="entry-when">
@@ -134,6 +137,7 @@ function EntryDetail({
       {entry.task_title && <p className="linked">Task: {entry.task_title}{isTaskDone(entry.task_status) ? " ✓" : ""}</p>}
       {entry.roadmap_node_title && <p className="linked">Roadmap: {entry.roadmap_node_title}</p>}
       {entry.outcome && <p className="note"><b>Outcome</b> {entry.outcome}</p>}
+      {entry.description && <p className="note">{entry.description}</p>}
       {entry.notes && <p className="note"><b>Notes</b> {entry.notes}</p>}
 
       <div className="action-grid">
@@ -323,6 +327,7 @@ function MoveForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
   const duration = hhmmToMinutes(end) - hhmmToMinutes(start);
 
   function nudge(minutes: number, days = 0) {
+    if (!date || !start || !end) return setError("Choose a date and both times.");
     const length = (duration + 1440) % 1440 || 60;
     const startMinutes = hhmmToMinutes(start) + minutes;
     const dayShift = days + Math.floor(startMinutes / 1440);
@@ -332,6 +337,7 @@ function MoveForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
   }
 
   async function save(allowOverlap = false) {
+    if (!date || !start || !end) return setError("Choose a date and both times.");
     setBusy(true);
     setError("");
     const range = localRange(date, start, end);
@@ -404,7 +410,7 @@ function MoveForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
           <p><b>This overlaps</b> {overlap.conflicts.map((item) => item.title).join(", ")}.</p>
           <div className="button-row">
             <button type="button" className="button secondary" onClick={() => setOverlap(null)}>Change time</button>
-            <button type="button" className="button" disabled={busy} onClick={() => save(true)}>Keep both</button>
+            {!entry.fixed && <button type="button" className="button" disabled={busy} onClick={() => save(true)}>Keep both</button>}
           </div>
         </div>
       ) : (
@@ -425,6 +431,8 @@ function EditForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
   const [notes, setNotes] = useState(entry.notes);
   const [outcome, setOutcome] = useState(entry.outcome);
   const [tracking, setTracking] = useState(entry.tracking);
+  const [fixed, setFixed] = useState(entry.fixed ?? false);
+  const [priority, setPriority] = useState(entry.priority ?? 0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -434,7 +442,7 @@ function EditForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
     setError("");
     const body: Record<string, unknown> = { notes, outcome, expected_version: entry.version };
     if (!closed) Object.assign(body, { title, area });
-    if (entry.status === "scheduled") body.tracking = tracking;
+    if (entry.status === "scheduled") Object.assign(body, { tracking, fixed, priority });
     try {
       const next = await patch<Entry>(`/schedule-entries/${entry.id}`, body);
       app.refresh();
@@ -464,6 +472,9 @@ function EditForm({ entry, onDone, onCancel }: { entry: Entry; onDone: (entry: E
             </select>
           </label>
         </>
+      )}
+      {entry.status === "scheduled" && (
+        <PlanningFields {...{ fixed, priority, setFixed, setPriority }} />
       )}
       {entry.status === "scheduled" && (
         <Switch checked={tracking === "focus"} onChange={(value) => setTracking(value ? "focus" : "manual")} title="Track with the focus timer" />

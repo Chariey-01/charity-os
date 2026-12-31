@@ -188,10 +188,8 @@ def build_insights(user, period="30d"):
                 "days_in_range": 0,
             },
         )
-        week["planned"] += by_day[day]["planned"]
-        week["completed"] += (
-            by_day[day]["completed"] + by_day[day]["partially_completed"]
-        )
+        week["planned"] += by_day[day]["planned"] - by_day[day]["skipped"]
+        week["completed"] += by_day[day]["completed"]
         week["focus_seconds"] = week.get("focus_seconds", 0) + focus_by_day.get(day, 0)
         week["days_in_range"] += 1
         week["active_days"] += 1 if day in active_days else 0
@@ -382,7 +380,7 @@ def challenge_progress(user, challenge, today, zone):
     window_end = min(today, challenge.end_date)
     completed = ScheduleEntry.objects.filter(
         user=user,
-        status__in=ScheduleEntry.DONE_STATUSES,
+        status=Status.COMPLETED,
         local_date__range=(challenge.start_date, window_end),
     ).count()
     active = set(
@@ -467,7 +465,7 @@ def week_summary(user, today=None, show_streaks=False):
     done = [
         entry for entry in week_entries if entry.status in ScheduleEntry.DONE_STATUSES
     ]
-    completed = len(done)
+    completed = sum(entry.status == Status.COMPLETED for entry in done)
     active = _active_dates(user, start, end, zone)
     lower, upper = local_bounds(start, end, zone)
 
@@ -500,7 +498,7 @@ def week_summary(user, today=None, show_streaks=False):
     )
     earned = {
         "first_step": ScheduleEntry.objects.filter(
-            user=user, status__in=ScheduleEntry.DONE_STATUSES
+            user=user, status=Status.COMPLETED
         ).exists(),
         "well_rounded": len({entry.area_id for entry in done if entry.area_id}) >= 3,
         "moved": exercise_count >= 3,
@@ -515,7 +513,7 @@ def week_summary(user, today=None, show_streaks=False):
         "week_start": start,
         "week_end": end,
         "completed": completed,
-        "planned": len(week_entries),
+        "planned": sum(entry.status != Status.SKIPPED for entry in week_entries),
         "active_days": len(active),
         "milestones": [
             {"target": target, "reached": completed >= target} for target in MILESTONES

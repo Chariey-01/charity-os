@@ -142,10 +142,10 @@ function Trends() {
 function InsightsBody({ data, roadmaps, refetching }: { data: Insights; roadmaps: RoadmapProgress[]; refetching: boolean }) {
   const weekly = data.period.days > 31;
   const { totals } = data;
-  const doneTotal = totals.completed + totals.partially_completed;
+  const doneTotal = totals.completed;
   const schedulePoints: Point[] = weekly
     ? data.schedule_weekly.map((week) => ({ label: short(week.week_start), value: week.completed, track: week.planned, detail: `Week of ${short(week.week_start)}` }))
-    : data.schedule_daily.map((day) => ({ label: short(day.date), tick: tick(day.date), value: day.completed + day.partially_completed, track: day.planned, detail: formatDate(day.date, { weekday: "long", day: "numeric", month: "short" }) }));
+    : data.schedule_daily.map((day) => ({ label: short(day.date), tick: tick(day.date), value: day.completed, track: day.planned - day.skipped, detail: formatDate(day.date, { weekday: "long", day: "numeric", month: "short" }) }));
   const focusPoints: Point[] = weekly
     ? data.schedule_weekly.map((week) => ({ label: short(week.week_start), value: week.focus_minutes, detail: `Week of ${short(week.week_start)}` }))
     : data.focus_daily.map((day) => ({ label: short(day.date), tick: tick(day.date), value: day.minutes }));
@@ -169,11 +169,12 @@ function InsightsBody({ data, roadmaps, refetching }: { data: Insights; roadmaps
     <div className={`insights-body ${refetching ? "refetching" : ""}`} aria-busy={refetching}>
 
       <section className="stat-grid" aria-label="Totals">
-        <Stat label="Activities done" value={`${doneTotal}`} detail={`of ${totals.planned} planned`} />
+        <Stat label="Activities done" value={`${doneTotal}`} detail={`of ${totals.planned - totals.skipped} planned`} />
         <Stat label="Focus time" value={formatMinutes(totals.focus_minutes)} detail="completed sessions" />
         <Stat label="Tracked time" value={formatMinutes(totals.tracked_minutes)} detail="recorded actuals" />
         <Stat label="Active days" value={`${totals.active_days}`} detail={`of ${data.period.days}`} />
       </section>
+      {totals.partially_completed > 0 && <p className="hint">{totals.partially_completed} partly done, counted separately.</p>}
       {(totals.skipped > 0 || totals.rescheduled > 0) && (
         <p className="hint">
           Also {totals.rescheduled} rescheduled and {totals.skipped} skipped. Plans change; that's normal.

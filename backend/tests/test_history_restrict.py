@@ -216,6 +216,8 @@ def test_restrict_migrations_keep_old_shape_data_both_ways():
                 (None, "[]", None, None, "", None, 1, None, "", 1, None, "[]", None)
             },
             "records.Evidence": {(None, None, None)},
+            # Existing appointments are preserved without inventing priorities.
+            "scheduling.ScheduleEntry": {(False, 0)},
             "roadmaps.Roadmap": {(None, "", "", None, None)},
             "roadmaps.RoadmapNode": {("", "")},
             "roadmaps.RoadmapResource": {("other", "")},

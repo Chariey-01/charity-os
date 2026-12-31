@@ -36,8 +36,9 @@ test("insights show totals, charts, categories and a separate health section", a
   mockApi({ "/insights": insights() });
   render(<App />);
   const totals = await screen.findByRole("region", { name: "Totals" });
-  expect(within(totals).getByText("4")).toBeInTheDocument();
-  expect(within(totals).getByText("of 5 planned")).toBeInTheDocument();
+  expect(within(totals).getAllByText("3")[0]).toBeInTheDocument();
+  expect(within(totals).getByText("of 4 planned")).toBeInTheDocument();
+  expect(screen.getByText(/1 partly done, counted separately/)).toBeInTheDocument();
   expect(within(totals).getByText("1h 35m")).toBeInTheDocument();
   expect(screen.getByText(/1 rescheduled and 1 skipped/)).toBeInTheDocument();
   expect(screen.getByRole("img", { name: /Planned vs completed\. 7 periods/ })).toBeInTheDocument();

@@ -381,7 +381,25 @@ export function HealthLog() {
   const [error, setError] = useState("");
   const [exercise, setExercise] = useState({ activity: "", start: "07:00", minutes: 30 });
   const [sleep, setSleep] = useState({ started: "22:30", woke: "06:30", quality: 4 });
-  const [water, setWater] = useState(2000);
+  const [water, setWater] = useState("");
+  const [waterReady, setWaterReady] = useState(false);
+  const [waterRetry, retryWater] = useState(0);
+  const [waterError, setWaterError] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setWaterReady(false);
+    setWaterError(false);
+    setWater("");
+    api<{ local_date: string; total_ml: number }[]>("/water")
+      .then(rows => {
+        if (!active) return;
+        const saved = rows.find(row => row.local_date === app.today);
+        setWater(saved ? String(saved.total_ml) : "");
+        setWaterReady(true);
+      })
+      .catch(() => { if (active) setWaterError(true); });
+    return () => { active = false; };
+  }, [app.today, waterRetry]);
   const [meal, setMeal] = useState({ type: "Breakfast", description: "" });
   const [nutrition, setNutrition] = useState(4);
 
@@ -429,11 +447,14 @@ export function HealthLog() {
       </form>
       <form className="panel form" onSubmit={(event) => {
         event.preventDefault();
-        save("Water", () => post("/water", { local_date: app.today, timezone_name: tz, total_ml: water }));
+        save("Water", () => post("/water", { local_date: app.today, timezone_name: tz, total_ml: Number(water) }));
       }}>
         <h2 className="panel-title">Water today</h2>
-        <label className="field"><span>Total ml</span><input type="number" min={0} step={250} value={water} onChange={(event) => setWater(Number(event.target.value))} /></label>
-        <button className="button">Save water</button>
+        {waterError ? <ErrorState message="Could not load today's water total." onRetry={() => retryWater(n => n + 1)} /> :
+          !waterReady ? <Loading label="Loading water total" /> : <>
+            <label className="field"><span>Total ml</span><input type="number" min={0} step={1} required value={water} onChange={(event) => { setWater(event.target.value); setMessage(""); }} /></label>
+            <button className="button" disabled={!app.online || water === ""}>Save water</button>
+          </>}
       </form>
       <form className="panel form" onSubmit={(event) => {
         event.preventDefault();

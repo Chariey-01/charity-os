@@ -158,6 +158,8 @@ def create_entry(
     end_at,
     timezone_name,
     entry_id=None,
+    fixed=False,
+    priority=0,
     area=None,
     task=None,
     roadmap_node=None,
@@ -183,7 +185,7 @@ def create_entry(
     if area is not None and area.archived_at is not None:
         raise ValidationError({"area": "This category is archived."})
     _validate_window(start_at, end_at)
-    if not allow_overlap:
+    if fixed or not allow_overlap:
         exclude = (rescheduled_from.pk,) if rescheduled_from else ()
         conflicts = list(find_overlaps(user, start_at, end_at, exclude)[:5])
         if conflicts:
@@ -192,6 +194,8 @@ def create_entry(
         id=entry_id or uuid.uuid4(),
         user=user,
         title=title.strip(),
+        fixed=fixed,
+        priority=priority,
         description=description,
         notes=notes,
         area=area,
@@ -209,7 +213,14 @@ def create_entry(
 
 ALWAYS_EDITABLE = ("notes", "outcome")
 OPEN_EDITABLE = ("title", "description", "area", "task", "roadmap_node")
-SCHEDULED_EDITABLE = ("tracking", "start_at", "end_at", "timezone_name")
+SCHEDULED_EDITABLE = (
+    "fixed",
+    "priority",
+    "tracking",
+    "start_at",
+    "end_at",
+    "timezone_name",
+)
 
 
 @transaction.atomic
@@ -263,10 +274,10 @@ def update_entry(
     if "area" in changes:
         entry.area_label_snapshot = entry.area.name if entry.area else ""
     moved = bool({"start_at", "end_at", "timezone_name"} & changes.keys())
-    if moved:
+    if moved or changes.get("fixed"):
         _validate_window(entry.start_at, entry.end_at)
         entry.local_date = local_date_for(entry.start_at, entry.timezone_name)
-        if not allow_overlap:
+        if entry.fixed or not allow_overlap:
             conflicts = list(
                 find_overlaps(user, entry.start_at, entry.end_at, (entry.pk,))[:5]
             )
@@ -532,6 +543,8 @@ def reschedule_entry(
         user=user,
         entry_id=new_entry_id,
         title=original.title,
+        fixed=original.fixed,
+        priority=original.priority,
         description=original.description,
         notes=original.notes,
         area=original.area,

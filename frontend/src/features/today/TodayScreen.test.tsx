@@ -102,3 +102,12 @@ test("weekly milestones are shown without penalty language", async () => {
   expect(within(strip).getByText(/Next milestone: 3/)).toBeInTheDocument();
   expect(strip.textContent).not.toMatch(/missed|failed|broke/i);
 });
+
+test("a skipped activity is excluded, partial effort stays separate", async () => {
+  const payload = day([study, shop, gym]);
+  payload.progress = { ...payload.progress, planned: 3, completed: 1, partially_completed: 1, skipped: 1 };
+  mockApi({ "/schedule/day": payload });
+  render(<App />);
+  expect(await screen.findByText("50% complete")).toBeInTheDocument();
+  expect(screen.getByText("1 partly done · 1 skipped")).toBeInTheDocument();
+});

@@ -795,3 +795,61 @@ def test_unsafe_methods_require_csrf(user):
     response = create(client)
 
     assert response.status_code == 403
+
+
+def test_night_preview_and_fixed_conflict(client, user):
+    appointment = create(client, fixed=True, priority=3).json()
+    assert appointment["fixed"] and appointment["priority"] == 3
+    assert create(client, fixed=True, allow_overlap=True).status_code == 409
+    url = "/api/v1/schedule/propose"
+    data = {
+        "date": "2026-11-24",
+        "day_start": 540,
+        "day_end": 720,
+        "add": [
+            {"title": "Read", "start_local": "2026-11-24T09:00", "duration_minutes": 30}
+        ],
+    }
+    result = client.post(url, data, format="json").json()
+    assert result["placed"][0]["start_minute"] == 630
+    assert not result["persisted"]
+    assert ScheduleEntry.objects.count() == 1
+    data["add"][0]["priority"] = "invalid"
+    assert client.post(url, data, format="json").status_code == 400
+    assert APIClient().post(url, data, format="json").status_code in (401, 403)
+
+
+def test_preview_includes_previous_nights_commitment(client):
+    create(client, start_local="2026-11-23T23:30", end_local="2026-11-24T07:30")
+    result = client.post(
+        "/api/v1/schedule/propose",
+        {
+            "date": "2026-11-24",
+            "add": [
+                {
+                    "title": "Read",
+                    "start_local": "2026-11-24T06:00",
+                    "duration_minutes": 30,
+                }
+            ],
+        },
+        format="json",
+    ).json()
+    assert result["placed"][0]["start_minute"] == 450
+
+
+def test_job_stages_and_private_follow_up(client):
+    url = "/api/v1/applications"
+    data = {"company": "Studio", "title": "Engineer", "deadline": "2027-01-07"}
+    response = client.post(url, data, format="json")
+    assert response.status_code == 201
+    path = f"{url}/{response.json()['id']}"
+    assert client.patch(path, {"status": "unknown"}, format="json").status_code == 400
+    updated = client.patch(
+        path, {"status": "interview", "interview": "2027-01-09"}, format="json"
+    )
+    assert updated.json()["interview"] == "2027-01-09"
+    other = get_user_model().objects.create_user("other@example.com", "password")
+    client.force_authenticate(other)
+    assert client.get(url).json() == []
+    assert client.patch(path, {"status": "offer"}, format="json").status_code == 404

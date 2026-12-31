@@ -94,3 +94,36 @@ test("tapping a calendar slot pre-fills the time", async () => {
   expect(within(dialog).getByLabelText("End", { exact: true })).toHaveValue("16:00");
   expect(within(dialog).getByLabelText("Date", { exact: true })).toHaveValue(TODAY);
 });
+
+test("a proposed slot is read-only until accepted and preserves priority", async () => {
+  const api = mockApi({
+    "POST /schedule/propose": () => json({ placed: [{ start_minute: 630 }], unscheduled: [] }),
+    "POST /schedule-entries": () => json(entry({ title: "Study" }), 201),
+  });
+  render(<App />);
+  const dialog = await openQuickAdd();
+  fireEvent.change(within(dialog).getByLabelText("Title"), { target: { value: "Study" } });
+  fireEvent.change(within(dialog).getByLabelText("Priority"), { target: { value: "3" } });
+  fireEvent.change(within(dialog).getByLabelText("Start"), { target: { value: "09:00" } });
+  fireEvent.click(screen.getByText("Find a free time"));
+  fireEvent.click(await screen.findByText("Reject"));
+  expect(api.writes().map(c => c.path)).toEqual(["/schedule/propose"]);
+  fireEvent.click(screen.getByText("Find a free time"));
+  fireEvent.click(await screen.findByText("Accept and save"));
+  await waitFor(() => expect(api.writes()).toHaveLength(3));
+  expect(api.writes()[2].body).toMatchObject({
+    priority: 3, fixed: false, start_local: `${TODAY}T10:30`, end_local: `${TODAY}T11:30`,
+  });
+});
+
+test("clearing the date of an overnight plan does not save or crash", async () => {
+  const api = mockApi();
+  render(<App />);
+  const form = within(await openQuickAdd());
+  fireEvent.change(form.getByLabelText("Title"), { target: { value: "Rest" } });
+  fireEvent.change(form.getByLabelText("Start"), { target: { value: "23:30" } });
+  fireEvent.change(form.getByLabelText("Date"), { target: { value: "" } });
+  fireEvent.click(form.getByText("Save"));
+  expect(await form.findByRole("alert")).toHaveTextContent("Choose a date");
+  expect(api.writes()).toHaveLength(0);
+});

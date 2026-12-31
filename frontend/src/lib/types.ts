@@ -21,6 +21,8 @@ export type EntryStatus =
   | "rescheduled";
 
 export type Entry = {
+  fixed?: boolean;
+  priority?: number;
   id: string;
   title: string;
   description: string;
@@ -395,6 +397,11 @@ export type RoadmapNode = {
 };
 
 export type QuickAddDefaults = {
+  description?: string;
+  notes?: string;
+  fixed?: boolean;
+  priority?: number;
+  duration?: number;
   title?: string;
   date?: string;
   start?: string;

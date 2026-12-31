@@ -196,7 +196,7 @@ details.more summary { min-height: 44px; display: flex; align-items: center; col
 
 .bottom-nav {
   position: fixed; z-index: 20; inset: auto 0 0 0;
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
   height: calc(var(--nav-h) + var(--safe-b)); padding: 0 6px var(--safe-b);
   border-top: 1px solid var(--line); background: color-mix(in srgb, var(--surface) 94%, transparent);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
@@ -1014,3 +1014,4 @@ section.notice-panel p { margin: 0; }
 section.notice-panel .icon { flex: none; margin-top: 2px; color: var(--brand-2); }
 .segmented:has(> :nth-child(5)) { flex-wrap: wrap; overflow-x: visible; }
 .segmented:has(> :nth-child(5)) button { flex: 1 1 30%; }
+.planning-form { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: none; }

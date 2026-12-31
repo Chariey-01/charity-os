@@ -4,6 +4,7 @@ from rest_framework.routers import DefaultRouter
 from calendarsync import views as calendar_views
 
 from . import (
+    adaptive_views,
     attachment_views,
     community_views,
     growth_views,
@@ -17,6 +18,7 @@ from . import (
 
 router = DefaultRouter(trailing_slash=False)
 for prefix, view in (
+    ("applications", growth_views.ApplicationViewSet),
     ("challenges", views.ChallengeViewSet),
     ("areas", views.AreaViewSet),
     ("capacities", views.CapacityViewSet),
@@ -91,6 +93,7 @@ urlpatterns = [
     path("notifications/unread", social_views.notifications_unread),
     path("analytics/metrics", views.metrics),
     path("schedule/day", schedule_views.schedule_day),
+    path("schedule/propose", adaptive_views.propose_schedule),
     path("insights", schedule_views.insights),
     path("preferences", schedule_views.preferences),
     path("areas/ensure-defaults", schedule_views.ensure_categories),

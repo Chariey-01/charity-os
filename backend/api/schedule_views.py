@@ -44,6 +44,8 @@ def serialize_entry(entry, now=None):
     return {
         "id": str(entry.id),
         "title": entry.title,
+        "priority": entry.priority,
+        "fixed": entry.fixed,
         "description": entry.description,
         "notes": entry.notes,
         "outcome": entry.outcome,
@@ -111,6 +113,8 @@ class LocalDateTimeField(serializers.CharField):
 
 
 class EntryInputSerializer(serializers.Serializer):
+    fixed = serializers.BooleanField(required=False)
+    priority = serializers.IntegerField(min_value=0, max_value=3, required=False)
     id = serializers.UUIDField(required=False)
     title = serializers.CharField(max_length=200, required=False, allow_blank=True)
     description = serializers.CharField(required=False, allow_blank=True)
@@ -227,6 +231,8 @@ class ScheduleEntryViewSet(viewsets.ViewSet):
             user=request.user,
             entry_id=data.get("id"),
             title=data["title"],
+            fixed=data.get("fixed", False),
+            priority=data.get("priority", 0),
             description=data.get("description", ""),
             notes=data.get("notes", ""),
             tracking=data.get("tracking", ScheduleEntry.Tracking.MANUAL),
@@ -251,7 +257,15 @@ class ScheduleEntryViewSet(viewsets.ViewSet):
         current = entry_queryset(request.user).get(pk=pk)
         changes = {
             field: data[field]
-            for field in ("title", "description", "notes", "outcome", "tracking")
+            for field in (
+                "title",
+                "description",
+                "notes",
+                "outcome",
+                "tracking",
+                "fixed",
+                "priority",
+            )
             if field in data
         }
         changes.update(_resolve_related(request.user, data))
