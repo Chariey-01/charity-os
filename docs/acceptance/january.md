@@ -19,3 +19,15 @@ Plan → Meals and recreation uses normal calendar entries. The activity descrip
 Plan → Job applications tracks stages, dates and notes. Scheduling creates a calendar snapshot after confirmation. Subsequent changes to the application do not rewrite the calendar. Plan → Goals → New goal offers editable suggestions. Travel ideas preselect a savings measure in KSh. Nothing is booked or added to Today automatically.
 
 The daily activity percentage uses fully completed activities divided by scheduled activities excluding skips, cancellations and replaced entries. Partial effort is reported separately. Tasks and habit progress have their own measures.
+
+## Mobile evidence
+
+These screenshots use disposable records and the production frontend build with a local Django server. Each screenshot is 390 × 844.
+
+| Review a new time | After completion and refresh | Week across New Year |
+|---|---|---|
+| ![Review the 06:00 proposal](screenshots/january/proposal.png) | ![Completed study with meeting unchanged](screenshots/january/persisted.png) | ![Weekly calendar](screenshots/january/week.png) |
+
+| Weekly meal and outing | One completed task | Offline shell |
+|---|---|---|
+| ![Meals and recreation](screenshots/january/meals.png) | ![Insights](screenshots/january/insights.png) | ![Offline notice](screenshots/january/offline.png) |
