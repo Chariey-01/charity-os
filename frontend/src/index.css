@@ -1015,3 +1015,40 @@ section.notice-panel .icon { flex: none; margin-top: 2px; color: var(--brand-2);
 .segmented:has(> :nth-child(5)) { flex-wrap: wrap; overflow-x: visible; }
 .segmented:has(> :nth-child(5)) button { flex: 1 1 30%; }
 .planning-form { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: none; }
+
+/* Shared plum palette for the installed app and the browser. */
+:root {
+  color-scheme: dark;
+  --bg: #130e20; --surface: #241b34; --surface-2: #2c2141; --surface-3: #39294f;
+  --ink: #faf5ff; --ink-2: #e5d7f6; --muted: #c0afd4; --line: #514069;
+  --brand: #d3b4ff; --brand-2: #ddc4ff; --on-brand: #27123e;
+  --accent: #f3bded; --accent-ink: #361d40; --focus: #efc9ff;
+  --success: #9ce6ca; --success-bg: #183b38; --danger: #ffadb9; --danger-bg: #492337;
+  --warn: #ffdb99; --warn-bg: #47331f; --grid: #514064;
+  --series-1: #cb9bf8; --series-1-track: #422d59; --series-2: #f4b2da; --series-2-track: #512947;
+  --shadow: 0 14px 42px rgb(8 3 21 / 22%);
+}
+body { background: radial-gradient(ellipse at 15% 0%, #382049, transparent 52%), var(--bg); background-attachment: fixed; }
+.auth-card, .panel, .bottom-nav {
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(18px);
+}
+.auth-card h1, .screen-head h1 { font-family: Georgia, serif; font-weight: 500; letter-spacing: -.025em; }
+.brand-mark { position: relative; color: var(--on-brand); font-family: Georgia, serif; }
+.brand-mark::after {
+  content: ""; position: absolute; left: 105%; top: -8px; width: 29px; height: 29px;
+  background: url("/butterfly.svg") center / contain no-repeat;
+}
+.google-login { display: grid; gap: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .brand-mark::after { animation: drift 5s ease-in-out infinite alternate; }
+  @keyframes drift { to { transform: translate(5px, -4px) rotate(12deg); } }
+  .button { transition: background-color .18s, box-shadow .18s; }
+}
+.current-card { background: linear-gradient(145deg, #573672, #30204d); }
+.focus-bar, .live-timer, .toast.success { background: #553572; }
+.toast.error, .button.danger { color: #3a0e23; }
+.check.checked .icon, .milestones li.reached { color: #21152f; }
+.today-goal { display: grid; gap: 4px; padding: 8px 0; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.today-goal small { color: var(--muted); }
+.today .eyebrow::after { content: ""; display: inline-block; width: 22px; height: 22px; margin-left: 8px; vertical-align: middle; background: url("/butterfly.svg") center / contain no-repeat; }

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useApp } from "../../app/context";
-import { EmptyState, ErrorState, Icon, Loading, Meter, ProgressRing, Segmented } from "../../components/ui";
+import { EmptyState, ErrorState, Icon, Loading, Meter, ProgressLine, ProgressRing, Segmented } from "../../components/ui";
 import { api, post } from "../../lib/api";
 import { formatMinutes } from "../../lib/format";
 import { isOpen } from "../../lib/tasks";
 import { clock, durationLabel, formatDate, formatTime, relativeMinutes, zoned } from "../../lib/time";
-import type { DayPayload, Entry, Preferences, Progress, Task } from "../../lib/types";
+import type { DayPayload, Entry, Goal, Preferences, Progress, Task } from "../../lib/types";
+import { useResource } from "../../lib/useResource";
 import { useEntryCommand, useLiveSeconds } from "../schedule/hooks";
 import { DayGrid, EntryList, TimelineList } from "../schedule/views";
 import { QuickCapture, TaskRow } from "../tasks/TasksScreen";
@@ -124,6 +125,7 @@ export function TodayScreen() {
       <TodayTasks />
       <HabitsToday />
       <TaskProgressCard />
+      <ActiveGoals />
 
       {current.map((entry) => (
         <CurrentCard key={entry.id} entry={entry} />
@@ -431,5 +433,26 @@ function TaskProgressCard() {
         {data.overall.overdue ? ` · ${data.overall.overdue} overdue` : ""}
       </small>
     </a>
+  );
+}
+
+function ActiveGoals() {
+  const { data, error } = useResource<Goal[]>("/goals?status=active");
+  if (error) return <a className="link-row" href="#/goals">View goals</a>;
+  if (!data?.length) return null;
+  const goals = [...data].sort((a, b) =>
+    b.priority - a.priority || (a.target_date ?? "9999").localeCompare(b.target_date ?? "9999")
+  ).slice(0, 3);
+  return (
+    <section className="panel" aria-label="Active goals">
+      <div className="group-head"><h2>Active goals</h2><a href="#/goals">View all</a></div>
+      {goals.map((goal) => (
+        <a className="today-goal" href={`#/goals/${goal.id}`} key={goal.id}>
+          <b>{goal.title}</b>
+          {goal.target_date && <small>Due {formatDate(goal.target_date, { day: "numeric", month: "short", year: "numeric" })}</small>}
+          {goal.progress.ratio !== null && <ProgressLine label={goal.title} ratio={goal.progress.ratio} />}
+        </a>
+      ))}
+    </section>
   );
 }

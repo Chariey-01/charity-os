@@ -110,3 +110,30 @@ test("offline banner appears and saving is disabled", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Quick add" });
   expect(within(dialog).getByRole("button", { name: /Offline/ })).toBeDisabled();
 });
+
+test("offers Google only when the server has configured sign-in", async () => {
+  mockApi({
+    "/me": json({ error: { code: "not_authenticated" } }, 403),
+    "/auth/google": { enabled: true, linked: false },
+  });
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "Sign in with Google" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+});
+
+test("account settings show a linked Google account without inviting a second link", async () => {
+  window.location.hash = "#/account";
+  mockApi({ "/auth/google": { enabled: true, linked: true } });
+  render(<App />);
+  expect(await screen.findByText(/Google is linked/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Link Google account" })).toBeNull();
+});
+
+test("Today links to the highest priority active goal", async () => {
+  mockApi({
+    "/schedule/day": day([]),
+    "/goals": [{ id: "one", priority: 3, title: "Study French", target_date: "2027-04-04", progress: { ratio: 0.5 } }],
+  });
+  render(<App />);
+  expect(await screen.findByRole("link", { name: /Study French/ })).toHaveAttribute("href", "#/goals/one");
+});

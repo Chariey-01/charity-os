@@ -7,6 +7,7 @@ from . import (
     adaptive_views,
     attachment_views,
     community_views,
+    google_login,
     growth_views,
     insight_views,
     life_views,
@@ -50,6 +51,9 @@ router.register(
     "attachments", attachment_views.AttachmentViewSet, basename="attachments"
 )
 urlpatterns = [
+    path("auth/google", google_login.status),
+    path("auth/google/start", google_login.start),
+    path("auth/google/callback", google_login.callback),
     path("auth/csrf", views.csrf),
     path("auth/login", views.login_view),
     path("auth/logout", views.logout_view),

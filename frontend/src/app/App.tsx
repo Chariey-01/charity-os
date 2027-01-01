@@ -1,3 +1,4 @@
+import { GoogleAccount } from "../features/account/GoogleAccount";
 import { WeekMeals } from "../features/plan/WeekMeals";
 import { Applications } from "../features/plan/Applications";
 import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -87,8 +88,9 @@ function Login({ onLogin, notice }: { onLogin: (user: User) => void; notice?: st
         <div className="brand-mark" aria-hidden="true">C</div>
         <p className="eyebrow">CharityOS</p>
         <h1>Plan the day. Live it. See what happened.</h1>
-        <p className="muted">Your permanent personal scheduler for work, learning, health and life.</p>
+        <p className="muted">Your tasks, goals and learning stay with your account across devices.</p>
         {notice && <p className="notice" role="status">{notice}</p>}
+        <GoogleAccount />
         <form onSubmit={submit} className="form">
           <label className="field">
             <span>Email</span>
@@ -178,7 +180,7 @@ export function App() {
       />
     );
   }
-  return <Shell user={user} setUser={setUser} />;
+  return <Shell key={user.id} user={user} setUser={setUser} />;
 }
 
 function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => void }) {
@@ -209,8 +211,13 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
     toastId.current += 1;
     const id = toastId.current;
     setToasts([{ id, message, kind }]);
-    window.setTimeout(() => setToasts((items) => items.filter((item) => item.id !== id)), kind === "error" ? 6000 : 2800);
   }, []);
+
+  useEffect(() => {
+    if (!toasts.length) return;
+    const timer = window.setTimeout(() => setToasts([]), toasts[0].kind === "error" ? 6000 : 2800);
+    return () => window.clearTimeout(timer);
+  }, [toasts]);
 
   const reloadAreas = useCallback(async () => {
     // Archived categories are included so Profile can list and restore them.
@@ -220,7 +227,7 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
   useEffect(() => {
     reloadAreas().catch(() => toast("Could not load categories", "error"));
     api<Preferences>("/preferences").then(setPrefs).catch(() => undefined);
-  }, [reloadAreas, toast]);
+  }, [reloadAreas, toast, dataVersion]);
 
   useEffect(() => {
     api<Session & { schedule_entry?: string | null }>("/sessions/active")
@@ -239,14 +246,37 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
 
   // Refresh when the app returns to the foreground; the server may have moved on.
   useEffect(() => {
-    const onVisible = () => document.visibilityState === "visible" && setDataVersion((value) => value + 1);
+    let pending = false;
+    let active = true;
+    const onVisible = async () => {
+      if (pending || document.visibilityState !== "visible" || !navigator.onLine) return;
+      pending = true;
+      try {
+        const current = await api<User>("/me");
+        if (!active) return;
+        if (current.id !== user.id) {
+          window.location.reload();
+          return;
+        }
+        setUser(current);
+        setDataVersion((value) => value + 1);
+      } catch {
+        // Preserve current data through a temporary outage. Authentication
+        // expiry is handled centrally by onSessionEnded.
+      } finally {
+        pending = false;
+      }
+    };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     window.addEventListener("online", onVisible);
     return () => {
+      active = false;
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
       window.removeEventListener("online", onVisible);
     };
-  }, []);
+  }, [user.id, setUser]);
 
   // Shortcut from the manifest: /#/today?add=1 opens quick add.
   useEffect(() => {
