@@ -838,6 +838,46 @@ def test_preview_includes_previous_nights_commitment(client):
     assert result["placed"][0]["start_minute"] == 450
 
 
+def test_application_summary_counts_real_records_and_hides_empty_rates(client):
+    url = "/api/v1/applications"
+    empty = client.get(f"{url}/summary").json()
+    assert empty["total"] == 0
+    assert empty["interview_percent"] is None
+    assert empty["offer_percent"] is None
+
+    client.post(
+        url, {"company": "A", "title": "Saved role", "status": "saved"}, format="json"
+    )
+    client.post(
+        url,
+        {"company": "B", "title": "Applied role", "status": "applied"},
+        format="json",
+    )
+    interview = client.post(
+        url,
+        {"company": "C", "title": "Interview role", "status": "interview"},
+        format="json",
+    ).json()
+    client.post(
+        url, {"company": "D", "title": "Offer role", "status": "offer"}, format="json"
+    )
+    client.post(
+        url,
+        {"company": "E", "title": "Rejected role", "status": "rejected"},
+        format="json",
+    )
+    summary = client.get(f"{url}/summary").json()
+    # Saved is not submitted. Applied, interview, offer and rejected are.
+    assert summary["total"] == 5
+    assert summary["submitted"] == 4
+    assert summary["interviewed"] == 2  # interview + offer
+    assert summary["offers"] == 1
+    assert summary["rejected"] == 1
+    assert summary["interview_percent"] == 50  # 2 / 4
+    assert summary["offer_percent"] == 50  # 1 / (1+1)
+    assert interview["status"] == "interview"
+
+
 def test_job_stages_and_private_follow_up(client):
     url = "/api/v1/applications"
     data = {"company": "Studio", "title": "Engineer", "deadline": "2027-01-07"}

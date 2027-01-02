@@ -5,11 +5,11 @@ import { Field, FormActions } from "../../components/forms";
 import { UploadButton } from "../../components/media";
 import { useSubmit } from "../../lib/forms";
 import { EmptyState, ErrorState, Icon, Loading, ScreenHead, Sheet } from "../../components/ui";
-import { post } from "../../lib/api";
+import { api, patch, post } from "../../lib/api";
 import { formatMinutes } from "../../lib/format";
 import { formatDate, monthLabel } from "../../lib/when";
 import { useResource } from "../../lib/useResource";
-import type { Goal, JournalKind, Journey, JourneyEntry } from "../../lib/types";
+import type { Goal, JournalEntry, JournalKind, Journey, JourneyEntry, Project, Task } from "../../lib/types";
 
 const ENTRY_META: Record<string, { label: string; icon: string; tone: string }> = {
   goal_completed: { label: "Goal completed", icon: "goal", tone: "gold" },
@@ -57,6 +57,7 @@ export function JourneyScreen() {
   const [year, setYear] = useState(() => Number(app.today.slice(0, 4)));
   const [filter, setFilter] = useState<Filter>("all");
   const [writing, setWriting] = useState(false);
+  const [editing, setEditing] = useState<JournalEntry | null>(null);
   const [achieving, setAchieving] = useState(false);
   const [yearEnd, setYearEnd] = useState(false);
   const { data, error, reload } = useResource<Journey>(`/journey?year=${year}`);
@@ -149,12 +150,20 @@ export function JourneyScreen() {
             ))}
           </div>
 
-          <Timeline entries={data.entries.filter((entry) => filter === "all" || FILTER_TYPES[filter](entry.type))} months={data.months} />
+          <Timeline
+            entries={data.entries.filter((entry) => filter === "all" || FILTER_TYPES[filter](entry.type))}
+            months={data.months}
+            onEditJournal={async (id) => {
+              const entry = await api<JournalEntry>(`/journal/${id}`);
+              setEditing(entry);
+            }}
+          />
           {data.truncated && <p className="muted small">Showing the most recent 400 entries for {year}.</p>}
         </>
       )}
       {achieving && <AchievementSheet onClose={() => (setAchieving(false), reload())} />}
-      {writing && <JournalSheet onClose={() => setWriting(false)} />}
+      {writing && <JournalSheet onClose={() => (setWriting(false), reload())} />}
+      {editing && <JournalSheet entry={editing} onClose={() => (setEditing(null), reload())} />}
       {yearEnd && <YearEndSheet year={year} onClose={() => setYearEnd(false)} />}
     </section>
   );
@@ -169,7 +178,15 @@ function Stat({ value, label }: { value: number | string; label: string }) {
   );
 }
 
-function Timeline({ entries, months }: { entries: JourneyEntry[]; months: Journey["months"] }) {
+function Timeline({
+  entries,
+  months,
+  onEditJournal,
+}: {
+  entries: JourneyEntry[];
+  months: Journey["months"];
+  onEditJournal: (id: string) => void;
+}) {
   if (!entries.length && !months.length)
     return (
       <EmptyState
@@ -216,9 +233,16 @@ function Timeline({ entries, months }: { entries: JourneyEntry[]; months: Journe
                       </small>
                       <b>{entry.title}</b>
                       {typeof entry.detail.roadmap === "string" && <small className="muted">{entry.detail.roadmap}</small>}
-                      {typeof entry.detail.goal === "string" && entry.type === "milestone_completed" && <small className="muted">Goal: {entry.detail.goal}</small>}
-                      {typeof entry.detail.project === "string" && entry.type === "milestone_completed" && <small className="muted">Project: {entry.detail.project}</small>}
+                      {typeof entry.detail.goal === "string" && <small className="muted">Goal: {entry.detail.goal}</small>}
+                      {typeof entry.detail.project === "string" && <small className="muted">Project: {entry.detail.project}</small>}
+                      {typeof entry.detail.task === "string" && <small className="muted">Task: {entry.detail.task}</small>}
+                      {typeof entry.detail.vision === "string" && <small className="muted">Vision: {entry.detail.vision}</small>}
                       {note && <p className="clamp-3">{String(note)}</p>}
+                      {entry.subject_type === "journal" && entry.subject_id && (
+                        <button type="button" className="text-button small" onClick={() => onEditJournal(entry.subject_id!)}>
+                          Edit entry
+                        </button>
+                      )}
                       {typeof url === "string" && url && (
                         <a href={url} target="_blank" rel="noreferrer noopener" className="small">
                           Open evidence
@@ -237,9 +261,20 @@ function Timeline({ entries, months }: { entries: JourneyEntry[]; months: Journe
   );
 }
 
-function JournalSheet({ onClose }: { onClose: () => void }) {
+function JournalSheet({ entry, onClose }: { entry?: JournalEntry; onClose: () => void }) {
   const app = useApp();
-  const [draft, setDraft] = useState({ kind: "reflection" as JournalKind, title: "", body: "", local_date: app.today });
+  const goals = useResource<Goal[]>("/goals");
+  const projects = useResource<Project[]>("/projects");
+  const tasks = useResource<Task[]>("/tasks");
+  const [draft, setDraft] = useState({
+    kind: (entry?.kind ?? "reflection") as JournalKind,
+    title: entry?.title ?? "",
+    body: entry?.body ?? "",
+    local_date: entry?.local_date ?? app.today,
+    goal: entry?.goal ?? "",
+    project: entry?.project ?? "",
+    task: entry?.task ?? "",
+  });
   const form = useSubmit();
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -247,11 +282,28 @@ function JournalSheet({ onClose }: { onClose: () => void }) {
       form.setFields({ title: "Give it a title." });
       return;
     }
-    const saved = await form.run((key) => post("/journal", { ...draft, title: draft.title.trim() }, { idempotencyKey: key }), "Added to My Journey");
+    const body = {
+      kind: draft.kind,
+      title: draft.title.trim(),
+      body: draft.body,
+      local_date: draft.local_date,
+      goal: draft.goal || null,
+      project: draft.project || null,
+      task: draft.task || null,
+    };
+    const saved = await form.run(
+      (key) => (entry ? patch(`/journal/${entry.id}`, body) : post("/journal", body, { idempotencyKey: key })),
+      entry ? "Journal entry updated" : "Added to My Journey",
+    );
+    if (saved) onClose();
+  }
+  async function archive() {
+    if (!entry) return;
+    const saved = await form.run(() => post(`/journal/${entry.id}/archive`), "Journal entry archived");
     if (saved) onClose();
   }
   return (
-    <Sheet title="Write in My Journey" onClose={onClose}>
+    <Sheet title={entry ? "Edit journal entry" : "Write in My Journey"} onClose={onClose}>
       <form className="form" onSubmit={submit} noValidate>
         <Field label="Kind">
           <select value={draft.kind} onChange={(e) => setDraft({ ...draft, kind: e.target.value as JournalKind })}>
@@ -271,7 +323,39 @@ function JournalSheet({ onClose }: { onClose: () => void }) {
         <Field label="Date" error={form.fields.local_date}>
           <input type="date" value={draft.local_date} onChange={(e) => setDraft({ ...draft, local_date: e.target.value })} />
         </Field>
+        <Field label="Related goal" optional>
+          <select value={draft.goal} onChange={(e) => setDraft({ ...draft, goal: e.target.value })}>
+            <option value="">None</option>
+            {(goals.data ?? []).map((goal) => (
+              <option key={goal.id} value={goal.id}>{goal.title}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Related project" optional>
+          <select value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })}>
+            <option value="">None</option>
+            {(projects.data ?? []).map((project) => (
+              <option key={project.id} value={project.id}>{project.name}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Related task" optional>
+          <select value={draft.task} onChange={(e) => setDraft({ ...draft, task: e.target.value })}>
+            <option value="">None</option>
+            {(tasks.data ?? []).map((task) => (
+              <option key={task.id} value={task.id}>{task.title}</option>
+            ))}
+          </select>
+        </Field>
+        {entry && entry.revisions.length > 0 && (
+          <p className="hint">Earlier wording is kept. {entry.revisions.length} previous version{entry.revisions.length === 1 ? "" : "s"}.</p>
+        )}
         <FormActions busy={form.busy} error={form.error} submitLabel="Save" onCancel={onClose} />
+        {entry && (
+          <button type="button" className="button secondary" disabled={form.busy || !app.online} onClick={archive}>
+            Archive entry
+          </button>
+        )}
       </form>
     </Sheet>
   );

@@ -18,4 +18,6 @@ class Command(BaseCommand):
             raise CommandError("No account with that email.")
         user.is_staff = not revoke
         user.save(update_fields=("is_staff",))
-        self.stdout.write(("Removed" if revoke else "Granted") + " beta admin for the account.")
+        self.stdout.write(
+            ("Removed" if revoke else "Granted") + " beta admin for the account."
+        )

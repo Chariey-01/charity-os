@@ -51,11 +51,18 @@ def notify(*, user, kind, title, body="", link="", actor=None):
     if user is None or (actor is not None and actor.pk == user.pk):
         return None
     notification = Notification.objects.create(
-        user=user, actor=actor, kind=kind, title=title[:200], body=body[:500], link=link[:200]
+        user=user,
+        actor=actor,
+        kind=kind,
+        title=title[:200],
+        body=body[:500],
+        link=link[:200],
     )
     prefs = getattr(user, "preferences", None)
     allow_push = prefs is None or prefs.notify_social_push
-    if kind == Notification.Kind.GROUP_CHECKIN and not (prefs and prefs.notify_group_checkins):
+    if kind == Notification.Kind.GROUP_CHECKIN and not (
+        prefs and prefs.notify_group_checkins
+    ):
         allow_push = False
     if allow_push:
 
@@ -93,9 +100,9 @@ def sharing_owner_ids(viewer):
 
 
 def active_group_ids(user):
-    return GroupMember.objects.filter(user=user, status=GroupMember.Status.ACTIVE).values_list(
-        "group_id", flat=True
-    )
+    return GroupMember.objects.filter(
+        user=user, status=GroupMember.Status.ACTIVE
+    ).values_list("group_id", flat=True)
 
 
 def visible_posts(user):
@@ -122,18 +129,33 @@ def audience_users(post):
     user_model = get_user_model()
     if post.audience == Post.Audience.PARTNERS:
         ids = Partnership.objects.filter(
-            owner=post.author, status=Partnership.Status.ACTIVE, paused=False, partner__isnull=False
+            owner=post.author,
+            status=Partnership.Status.ACTIVE,
+            paused=False,
+            partner__isnull=False,
         ).values_list("partner_id", flat=True)
     else:
-        ids = GroupMember.objects.filter(
-            group=post.group, status=GroupMember.Status.ACTIVE, user__isnull=False
-        ).exclude(user=post.author).values_list("user_id", flat=True)
+        ids = (
+            GroupMember.objects.filter(
+                group=post.group, status=GroupMember.Status.ACTIVE, user__isnull=False
+            )
+            .exclude(user=post.author)
+            .values_list("user_id", flat=True)
+        )
     return user_model.objects.filter(pk__in=list(ids))
 
 
 # --- Sharing ---------------------------------------------------------------------------
 
-SHAREABLE = ("goal", "milestone", "challenge", "accomplishment", "roadmap", "reading", "project")
+SHAREABLE = (
+    "goal",
+    "milestone",
+    "challenge",
+    "accomplishment",
+    "roadmap",
+    "reading",
+    "project",
+)
 
 
 def _subject_snapshot(user, subject_type, subject_id):
@@ -154,7 +176,9 @@ def _subject_snapshot(user, subject_type, subject_id):
         "project": Project,
     }
     if subject_type not in models:
-        raise ValidationError({"subject_type": f"Share one of: {', '.join(SHAREABLE)}."})
+        raise ValidationError(
+            {"subject_type": f"Share one of: {', '.join(SHAREABLE)}."}
+        )
     try:
         obj = models[subject_type].objects.get(pk=subject_id, user=user)
     except (models[subject_type].DoesNotExist, ValueError, ValidationError) as exc:
@@ -167,8 +191,12 @@ def _subject_snapshot(user, subject_type, subject_id):
     if subject_type == "goal":
         progress = goal_progress(obj)
         snapshot.update(
-            {"progress": progress["ratio"], "basis": progress["basis"],
-             "milestones_done": progress["milestones_done"], "milestones_total": progress["milestones_total"]}
+            {
+                "progress": progress["ratio"],
+                "basis": progress["basis"],
+                "milestones_done": progress["milestones_done"],
+                "milestones_total": progress["milestones_total"],
+            }
         )
     if subject_type == "challenge":
         total = (obj.end_date - obj.start_date).days + 1
@@ -179,20 +207,36 @@ def _subject_snapshot(user, subject_type, subject_id):
 
 
 @transaction.atomic
-def share(*, user, audience, title="", body="", kind=Post.Kind.UPDATE, group=None,
-          subject_type="", subject_id=None):
+def share(
+    *,
+    user,
+    audience,
+    title="",
+    body="",
+    kind=Post.Kind.UPDATE,
+    group=None,
+    subject_type="",
+    subject_id=None,
+):
     if audience not in Post.Audience.values:
         raise ValidationError({"audience": "Share with your partners or a group."})
     if audience == Post.Audience.GROUP:
-        if group is None or not GroupMember.objects.filter(
-            group=group, user=user, status=GroupMember.Status.ACTIVE
-        ).exists():
+        if (
+            group is None
+            or not GroupMember.objects.filter(
+                group=group, user=user, status=GroupMember.Status.ACTIVE
+            ).exists()
+        ):
             raise ValidationError({"group": "Share to a group you take part in."})
     else:
         group = None
-        if not Partnership.objects.filter(owner=user, status=Partnership.Status.ACTIVE).exists():
+        if not Partnership.objects.filter(
+            owner=user, status=Partnership.Status.ACTIVE
+        ).exists():
             raise ValidationError(
-                {"audience": "You have no active accountability partner to share with yet."}
+                {
+                    "audience": "You have no active accountability partner to share with yet."
+                }
             )
     snapshot = {}
     if subject_type:
@@ -256,7 +300,9 @@ def comment(*, user, post, body):
         raise ValidationError({"body": "Keep comments under 1000 characters."})
     row = Comment.objects.create(post=post, author=user, body=body)
     recipients = {post.author_id} | set(
-        post.comments.exclude(author=user).filter(hidden_at__isnull=True).values_list("author_id", flat=True)
+        post.comments.exclude(author=user)
+        .filter(hidden_at__isnull=True)
+        .values_list("author_id", flat=True)
     )
     recipients.discard(user.id)
     for recipient in get_user_model().objects.filter(pk__in=recipients):
@@ -276,7 +322,9 @@ def comment(*, user, post, body):
 def hide_comment(*, user, comment_row):
     """The comment's author or the post's author may hide a comment."""
     if user.id not in (comment_row.author_id, comment_row.post.author_id):
-        raise PermissionDenied("You can hide your own comments, or comments on your posts.")
+        raise PermissionDenied(
+            "You can hide your own comments, or comments on your posts."
+        )
     if comment_row.hidden_at is None:
         comment_row.hidden_at = timezone.now()
         comment_row.save(update_fields=("hidden_at",))
@@ -285,7 +333,11 @@ def hide_comment(*, user, comment_row):
 
 def post_payload(post, viewer, *, comments=3):
     kudos = list(post.kudos.select_related("user").order_by("created_at"))
-    visible_comments = post.comments.filter(hidden_at__isnull=True).select_related("author").order_by("created_at")
+    visible_comments = (
+        post.comments.filter(hidden_at__isnull=True)
+        .select_related("author")
+        .order_by("created_at")
+    )
     total = visible_comments.count()
     shown = list(visible_comments)[-comments:] if comments else list(visible_comments)
     return {
@@ -294,7 +346,9 @@ def post_payload(post, viewer, *, comments=3):
         "mine": post.author_id == viewer.id,
         "kind": post.kind,
         "audience": post.audience,
-        "group": {"id": str(post.group_id), "name": post.group.name} if post.group_id else None,
+        "group": {"id": str(post.group_id), "name": post.group.name}
+        if post.group_id
+        else None,
         "title": post.title,
         "body": post.body,
         "subject_type": post.subject_type,
@@ -382,7 +436,9 @@ def create_group(*, user, name, start_date, end_date, description="", days_per_w
     if end_date < start_date:
         raise ValidationError({"end_date": "The end must be on or after the start."})
     if (end_date - start_date).days > 3 * 366:
-        raise ValidationError({"end_date": "Group challenges can last up to three years."})
+        raise ValidationError(
+            {"end_date": "Group challenges can last up to three years."}
+        )
     group = GroupChallenge(
         created_by=user,
         name=name[:120],
@@ -402,7 +458,13 @@ def create_group(*, user, name, start_date, end_date, description="", days_per_w
     )
     from growth.services import record
 
-    record(user=user, subject_type="group_challenge", subject=group, kind="created", title=group.name)
+    record(
+        user=user,
+        subject_type="group_challenge",
+        subject=group,
+        kind="created",
+        title=group.name,
+    )
     return group
 
 
@@ -414,11 +476,18 @@ def invite_to_group(*, user, group, email):
         raise ValidationError({"email": "Enter an email address."})
     if email == user.email.lower():
         raise ValidationError({"email": "You are already in this group."})
-    invitee = get_user_model().objects.filter(email__iexact=email, is_active=True).first()
-    existing = GroupMember.objects.filter(group=group).filter(
-        Q(user=invitee) if invitee else Q(invited_email__iexact=email)
-    ).first()
-    if existing and existing.status in (GroupMember.Status.ACTIVE, GroupMember.Status.INVITED):
+    invitee = (
+        get_user_model().objects.filter(email__iexact=email, is_active=True).first()
+    )
+    existing = (
+        GroupMember.objects.filter(group=group)
+        .filter(Q(user=invitee) if invitee else Q(invited_email__iexact=email))
+        .first()
+    )
+    if existing and existing.status in (
+        GroupMember.Status.ACTIVE,
+        GroupMember.Status.INVITED,
+    ):
         return existing
     if existing:
         existing.status = GroupMember.Status.INVITED
@@ -443,7 +512,9 @@ def invite_to_group(*, user, group, email):
 def claim_email_invites(user):
     """Invitations sent to an email before that person had an account."""
     GroupMember.objects.filter(
-        user__isnull=True, invited_email__iexact=user.email, status=GroupMember.Status.INVITED
+        user__isnull=True,
+        invited_email__iexact=user.email,
+        status=GroupMember.Status.INVITED,
     ).update(user=user)
 
 
@@ -466,10 +537,22 @@ def respond(*, user, group, accept):
 def _joined(user, group):
     from growth.services import record
 
-    record(user=user, subject_type="group_challenge", subject=group, kind="joined", title=group.name)
-    for other in GroupMember.objects.filter(
-        group=group, status=GroupMember.Status.ACTIVE, role=GroupMember.Role.ORGANISER
-    ).exclude(user=user).select_related("user"):
+    record(
+        user=user,
+        subject_type="group_challenge",
+        subject=group,
+        kind="joined",
+        title=group.name,
+    )
+    for other in (
+        GroupMember.objects.filter(
+            group=group,
+            status=GroupMember.Status.ACTIVE,
+            role=GroupMember.Role.ORGANISER,
+        )
+        .exclude(user=user)
+        .select_related("user")
+    ):
         notify(
             user=other.user,
             kind=Notification.Kind.GROUP_JOINED,
@@ -495,11 +578,20 @@ def new_join_code(*, user, group, enabled=True):
 @transaction.atomic
 def join_with_code(*, user, code):
     code = (code or "").strip()
-    group = GroupChallenge.objects.select_for_update().filter(
-        join_code_hash=_hash(code), status=GroupChallenge.Status.ACTIVE
-    ).exclude(join_code_hash="").first() if code else None
+    group = (
+        GroupChallenge.objects.select_for_update()
+        .filter(join_code_hash=_hash(code), status=GroupChallenge.Status.ACTIVE)
+        .exclude(join_code_hash="")
+        .first()
+        if code
+        else None
+    )
     if group is None:
-        raise ValidationError({"code": "This join link is not valid any more. Ask the organiser for a new one."})
+        raise ValidationError(
+            {
+                "code": "This join link is not valid any more. Ask the organiser for a new one."
+            }
+        )
     member = GroupMember.objects.filter(group=group, user=user).first()
     if member and member.status == GroupMember.Status.ACTIVE:
         return group
@@ -510,7 +602,10 @@ def join_with_code(*, user, code):
         member.save(update_fields=("status", "joined_at", "left_at"))
     else:
         GroupMember.objects.create(
-            group=group, user=user, status=GroupMember.Status.ACTIVE, joined_at=timezone.now()
+            group=group,
+            user=user,
+            status=GroupMember.Status.ACTIVE,
+            joined_at=timezone.now(),
         )
     _joined(user, group)
     return group
@@ -520,7 +615,9 @@ def join_with_code(*, user, code):
 def leave(*, user, group):
     member = require_member(user, group)
     if member.role == GroupMember.Role.ORGANISER:
-        others = GroupMember.objects.filter(group=group, status=GroupMember.Status.ACTIVE).exclude(pk=member.pk)
+        others = GroupMember.objects.filter(
+            group=group, status=GroupMember.Status.ACTIVE
+        ).exclude(pk=member.pk)
         successor = others.order_by("joined_at").first()
         if successor:
             successor.role = GroupMember.Role.ORGANISER
@@ -542,10 +639,16 @@ def set_group_status(*, user, group, status):
     if status == GroupChallenge.Status.COMPLETED:
         from growth.services import record
 
-        for member in GroupMember.objects.filter(group=group, status=GroupMember.Status.ACTIVE).select_related("user"):
+        for member in GroupMember.objects.filter(
+            group=group, status=GroupMember.Status.ACTIVE
+        ).select_related("user"):
             record(
-                user=member.user, subject_type="group_challenge", subject=group, kind="completed",
-                title=group.name, data={"checkins": group.checkins.filter(user=member.user).count()},
+                user=member.user,
+                subject_type="group_challenge",
+                subject=group,
+                kind="completed",
+                title=group.name,
+                data={"checkins": group.checkins.filter(user=member.user).count()},
             )
     return group
 
@@ -560,7 +663,9 @@ def group_check_in(*, user, group, local_date, today, note=""):
     if not group.start_date <= local_date <= group.end_date:
         raise ValidationError({"local_date": "That day is outside the challenge."})
     if local_date < today - timedelta(days=7):
-        raise ValidationError({"local_date": "Check-ins can be added up to a week late."})
+        raise ValidationError(
+            {"local_date": "Check-ins can be added up to a week late."}
+        )
     note = (note or "").strip()[:500]
     checkin, created = GroupCheckIn.objects.get_or_create(
         group=group, user=user, local_date=local_date, defaults={"note": note}
@@ -604,12 +709,20 @@ def group_overview(user, group, today):
         .values_list("user_id", "n")
     )
     mine = set(
-        GroupCheckIn.objects.filter(group=group, user=user).values_list("local_date", flat=True)
+        GroupCheckIn.objects.filter(group=group, user=user).values_list(
+            "local_date", flat=True
+        )
     )
-    members = GroupMember.objects.filter(group=group).select_related("user").order_by("joined_at")
+    members = (
+        GroupMember.objects.filter(group=group)
+        .select_related("user")
+        .order_by("joined_at")
+    )
     week_start = today - timedelta(days=today.weekday())
     this_week = dict(
-        GroupCheckIn.objects.filter(group=group, local_date__gte=week_start, local_date__lte=today)
+        GroupCheckIn.objects.filter(
+            group=group, local_date__gte=week_start, local_date__lte=today
+        )
         .values_list("user_id")
         .annotate(n=Count("id"))
         .values_list("user_id", "n")
@@ -632,7 +745,9 @@ def group_overview(user, group, today):
         "members": sorted(
             [
                 {
-                    "name": display_name(m.user) if m.user_id else m.invited_email.split("@")[0],
+                    "name": display_name(m.user)
+                    if m.user_id
+                    else m.invited_email.split("@")[0],
                     "me": m.user_id == user.id,
                     "role": m.role,
                     "status": m.status,
@@ -665,8 +780,12 @@ def my_groups(user):
                 "status": group.status,
                 "membership": member.status,
                 "role": member.role,
-                "invited_by": display_name(member.invited_by) if member.invited_by_id else None,
-                "members": group.members.filter(status=GroupMember.Status.ACTIVE).count(),
+                "invited_by": display_name(member.invited_by)
+                if member.invited_by_id
+                else None,
+                "members": group.members.filter(
+                    status=GroupMember.Status.ACTIVE
+                ).count(),
             }
         )
     return rows

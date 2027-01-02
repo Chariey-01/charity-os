@@ -143,6 +143,54 @@ test("My Journey shows chapters, snapshots and an honest empty state", async () 
   expect(screen.getByText(/3 tasks done · 1h 30m focused/)).toBeInTheDocument();
 });
 
+test("job applications show counts from records and no invented rates when empty", async () => {
+  window.location.hash = "#/applications";
+  mockApi({
+    "/applications": [],
+    "/applications/summary": {
+      total: 0,
+      by_status: {},
+      submitted: 0,
+      interviewed: 0,
+      offers: 0,
+      rejected: 0,
+      withdrawn: 0,
+      interview_percent: null,
+      offer_percent: null,
+      interview_denominator: 0,
+      offer_denominator: 0,
+    },
+  });
+  render(<App />);
+  expect(await screen.findByText("Save a role to track your next step.")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Application statistics")).not.toBeInTheDocument();
+});
+
+test("job application statistics use the submitted and decided denominators", async () => {
+  window.location.hash = "#/applications";
+  mockApi({
+    "/applications": [{ id: "j1", company: "Studio", title: "Engineer", link: "", status: "interview", notes: "", deadline: null, submitted: "2026-11-20", follow_up: null, interview: "2026-11-24" }],
+    "/applications/summary": {
+      total: 4,
+      by_status: { applied: 2, interview: 1, offer: 1 },
+      submitted: 4,
+      interviewed: 2,
+      offers: 1,
+      rejected: 1,
+      withdrawn: 0,
+      interview_percent: 50,
+      offer_percent: 50,
+      interview_denominator: 4,
+      offer_denominator: 2,
+    },
+  });
+  render(<App />);
+  const stats = await screen.findByLabelText("Application statistics");
+  expect(stats).toHaveTextContent("4 applications recorded");
+  expect(stats).toHaveTextContent("Interview rate: 50% of 4 submitted");
+  expect(stats).toHaveTextContent("Offer rate: 50% of 2 offers and rejections");
+});
+
 test("the Plan hub links every part of the chain", async () => {
   window.location.hash = "#/plan";
   mockApi({ "/goals": [goal()], "/challenges/primary": null });

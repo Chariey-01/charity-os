@@ -37,7 +37,9 @@ def clean_answers(answers):
     if answers is None:
         return {}
     if not isinstance(answers, dict):
-        raise ValidationError({"answers": "Answers must be an object of question: text."})
+        raise ValidationError(
+            {"answers": "Answers must be an object of question: text."}
+        )
     cleaned = {}
     for key, value in answers.items():
         if key not in REVIEW_ANSWER_KEYS:
@@ -47,7 +49,9 @@ def clean_answers(answers):
         if not isinstance(value, str):
             raise ValidationError({"answers": "Each answer must be text."})
         if len(value) > MAX_ANSWER:
-            raise ValidationError({"answers": f"Keep each answer under {MAX_ANSWER} characters."})
+            raise ValidationError(
+                {"answers": f"Keep each answer under {MAX_ANSWER} characters."}
+            )
         if value.strip():
             cleaned[key] = value.strip()
     return cleaned
@@ -70,7 +74,9 @@ def title_for(review):
     return f"Review · {name}"
 
 
-def compute_facts(*, user, kind, start, end, goal=None, project=None, challenge=None, today):
+def compute_facts(
+    *, user, kind, start, end, goal=None, project=None, challenge=None, today
+):
     if kind in PERIOD_REVIEW_KINDS:
         return facts_module.period_facts(user, start, end, today)
     if kind == "goal":
@@ -93,23 +99,45 @@ def _subject_event(*, user, review):
     }
     if review.goal_id:
         goal = review.goal
-        record(user=user, subject_type="goal", subject=goal, kind="reviewed", title=goal.title, data=data)
+        record(
+            user=user,
+            subject_type="goal",
+            subject=goal,
+            kind="reviewed",
+            title=goal.title,
+            data=data,
+        )
         nxt = next_review_after(review.period_end, goal.review_cadence)
         if nxt and (goal.next_review_date is None or nxt > goal.next_review_date):
             goal.next_review_date = nxt
             goal.save(update_fields=("next_review_date", "updated_at"))
     elif review.project_id:
         record(
-            user=user, subject_type="project", subject=review.project, kind="reviewed",
-            title=review.project.name, data=data,
+            user=user,
+            subject_type="project",
+            subject=review.project,
+            kind="reviewed",
+            title=review.project.name,
+            data=data,
         )
     elif review.challenge_id:
         record(
-            user=user, subject_type="challenge", subject=review.challenge, kind="reviewed",
-            title=review.challenge.name, data=data,
+            user=user,
+            subject_type="challenge",
+            subject=review.challenge,
+            kind="reviewed",
+            title=review.challenge.name,
+            data=data,
         )
     else:
-        record(user=user, subject_type="review", subject=review, kind="created", title=title_for(review), data=data)
+        record(
+            user=user,
+            subject_type="review",
+            subject=review,
+            kind="created",
+            title=title_for(review),
+            data=data,
+        )
 
 
 @transaction.atomic
@@ -129,7 +157,11 @@ def create_review(
     decision="",
 ):
     if kind not in PeriodReview.Kind.values:
-        raise ValidationError({"kind": "Choose a monthly, quarterly, six-month, annual, goal, project or challenge review."})
+        raise ValidationError(
+            {
+                "kind": "Choose a monthly, quarterly, six-month, annual, goal, project or challenge review."
+            }
+        )
     for related in (goal, project, challenge):
         if related is not None and related.user_id != user.id:
             raise ValidationError({"kind": "Review one of your own records."})
@@ -162,8 +194,14 @@ def create_review(
         assessment=assessment or "",
         decision=decision or "",
         facts=compute_facts(
-            user=user, kind=kind, start=start, end=end,
-            goal=goal, project=project, challenge=challenge, today=today,
+            user=user,
+            kind=kind,
+            start=start,
+            end=end,
+            goal=goal,
+            project=project,
+            challenge=challenge,
+            today=today,
         ),
     )
     review.full_clean(exclude=("user",), validate_constraints=False)
@@ -187,7 +225,9 @@ def revise_review(*, user, review, changes):
     review = PeriodReview.objects.select_for_update().get(pk=review.pk, user=user)
     if "answers" in changes:
         changes["answers"] = clean_answers(changes["answers"])
-    changed = {k: v for k, v in changes.items() if k in EDITABLE and getattr(review, k) != v}
+    changed = {
+        k: v for k, v in changes.items() if k in EDITABLE and getattr(review, k) != v
+    }
     if not changed:
         return review
     review.revisions = [
@@ -213,11 +253,21 @@ def refresh_facts(*, user, review, today):
     review = PeriodReview.objects.select_for_update().get(pk=review.pk, user=user)
     review.revisions = [
         *review.revisions,
-        {"version": review.version, "facts": review.facts, "replaced_at": timezone.now().isoformat()},
+        {
+            "version": review.version,
+            "facts": review.facts,
+            "replaced_at": timezone.now().isoformat(),
+        },
     ]
     review.facts = compute_facts(
-        user=user, kind=review.kind, start=review.period_start, end=review.period_end,
-        goal=review.goal, project=review.project, challenge=review.challenge, today=today,
+        user=user,
+        kind=review.kind,
+        start=review.period_start,
+        end=review.period_end,
+        goal=review.goal,
+        project=review.project,
+        challenge=review.challenge,
+        today=today,
     )
     review.version += 1
     review.save(update_fields=("facts", "revisions", "version", "updated_at"))
@@ -241,6 +291,11 @@ def due_reviews(user, today):
         ).exists()
         if not exists:
             suggestions.append(
-                {"kind": kind, "period_start": start, "period_end": end, "label": LABELS[kind]}
+                {
+                    "kind": kind,
+                    "period_start": start,
+                    "period_end": end,
+                    "label": LABELS[kind],
+                }
             )
     return suggestions

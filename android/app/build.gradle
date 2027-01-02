@@ -1,0 +1,58 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "app.charityos.twa"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "app.charityos.twa"
+        minSdk 24
+        targetSdk 34
+        versionCode 2
+        versionName "1.0.1"
+        manifestPlaceholders = [
+            hostName: "charityos-backend.vercel.app",
+            defaultUrl: "https://charityos-backend.vercel.app/#/today",
+            assetStatements: '[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "web", "site": "https://charityos-backend.vercel.app" } }]'
+        ]
+    }
+
+    signingConfigs {
+        debug {
+            storeFile file(System.getenv("CHARITYOS_DEBUG_KEYSTORE") ?: "${System.getProperty('user.home')}/charityos-android/debug.keystore")
+            storePassword "android"
+            keyAlias "charityosdebug"
+            keyPassword "android"
+        }
+    }
+
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+configurations.configureEach {
+    resolutionStrategy {
+        force "org.jetbrains.kotlin:kotlin-stdlib:1.8.22"
+        force "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22"
+        force "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22"
+    }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.5.0"
+}

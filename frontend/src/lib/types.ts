@@ -563,10 +563,28 @@ export type JournalEntry = {
   local_date: string;
   goal: string | null;
   project: string | null;
+  task?: string | null;
   vision?: string | null;
   vision_title?: string | null;
+  goal_title?: string | null;
+  project_name?: string | null;
+  task_title?: string | null;
   revisions: { title: string; body: string; replaced_at: string }[];
   archived_at: string | null;
+};
+
+export type ApplicationSummary = {
+  total: number;
+  by_status: Record<string, number>;
+  submitted: number;
+  interviewed: number;
+  offers: number;
+  rejected: number;
+  withdrawn: number;
+  interview_percent: number | null;
+  offer_percent: number | null;
+  interview_denominator: number;
+  offer_denominator: number;
 };
 
 export type JourneyEntry = {

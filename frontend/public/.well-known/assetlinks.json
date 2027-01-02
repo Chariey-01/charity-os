@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.charityos.twa",
+      "sha256_cert_fingerprints": [
+        "19:AD:81:0A:84:C7:D3:2A:0E:45:59:6E:90:DE:0C:D0:DA:F1:BF:2C:00:09:EC:F8:55:9C:BA:49:B6:28:7F:73"
+      ]
+    }
+  }
+]

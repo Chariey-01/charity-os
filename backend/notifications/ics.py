@@ -30,7 +30,9 @@ def _hash(token):
 def issue_feed(user):
     """Create or rotate the user's feed. Returns the new token (shown once)."""
     token = secrets.token_urlsafe(32)
-    CalendarFeed.objects.update_or_create(user=user, defaults={"token_hash": _hash(token)})
+    CalendarFeed.objects.update_or_create(
+        user=user, defaults={"token_hash": _hash(token)}
+    )
     return token
 
 
@@ -41,7 +43,11 @@ def revoke_feed(user):
 def user_for_token(token):
     if not token or len(token) > 100:
         return None
-    feed = CalendarFeed.objects.filter(token_hash=_hash(token)).select_related("user").first()
+    feed = (
+        CalendarFeed.objects.filter(token_hash=_hash(token))
+        .select_related("user")
+        .first()
+    )
     return feed.user if feed and feed.user.is_active else None
 
 

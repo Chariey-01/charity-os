@@ -1,6 +1,6 @@
 # CharityOS on Android
 
-There are two ways to put CharityOS on an Android phone. Both run the same web app from `https://charityos.charity-jk.workers.dev`; neither is a rewrite.
+There are two ways to put CharityOS on an Android phone. Both run the same web app. As of 2 January 2027 the live origin is `https://charityos-backend.vercel.app`. The older Worker address `https://charityos.charity-jk.workers.dev` was not serving the app. Neither route is a rewrite. The current debug APK notes are in [APK_RELEASE.md](../APK_RELEASE.md).
 
 | | Installable PWA (recommended first) | Signed APK (Trusted Web Activity) |
 |---|---|---|
@@ -12,7 +12,7 @@ There are two ways to put CharityOS on an Android phone. Both run the same web a
 
 ## 1. Install the PWA (no APK needed)
 
-1. Open `https://charityos.charity-jk.workers.dev` in **Chrome** on the phone and sign in.
+1. Open `https://charityos-backend.vercel.app` in **Chrome** on the phone and sign in.
 2. ⋮ menu → **Install app** (or **Add to Home screen** → Install).
 3. Open CharityOS from the home screen. It runs full-screen and opens offline (the app shell is cached).
 4. **Me → Reminders and calendar → Turn on notifications**, allow, then **Send a test**.

@@ -62,7 +62,9 @@ def validate_rule(*, repeat, interval, weekdays, due_date, until, parent):
     if repeat and due_date is None:
         errors["due_date"] = "A repeating task needs a first due date."
     if repeat and parent is not None:
-        errors["repeat"] = "Subtasks cannot repeat; make the parent task repeat instead."
+        errors["repeat"] = (
+            "Subtasks cannot repeat; make the parent task repeat instead."
+        )
     if repeat == "weekdays":
         if (
             not isinstance(weekdays, list)
@@ -188,12 +190,16 @@ def clear_way_for_reopen(*, user, task):
     """
     if not task.series_id:
         return
-    others = Task.objects.select_for_update().filter(
-        user=user,
-        series_id=task.series_id,
-        status__in=OPEN_TASK_STATUSES,
-        archived_at__isnull=True,
-    ).exclude(pk=task.pk)
+    others = (
+        Task.objects.select_for_update()
+        .filter(
+            user=user,
+            series_id=task.series_id,
+            status__in=OPEN_TASK_STATUSES,
+            archived_at__isnull=True,
+        )
+        .exclude(pk=task.pk)
+    )
     for other in others:
         if not is_untouched(other):
             raise ValidationError(
@@ -214,13 +220,17 @@ def validate_parent(*, task, parent):
     if parent is None:
         return
     if parent.parent_id is not None:
-        raise ValidationError({"parent": "Subtasks go one level deep: choose a top-level task."})
+        raise ValidationError(
+            {"parent": "Subtasks go one level deep: choose a top-level task."}
+        )
     if task is not None:
         if parent.pk == task.pk:
             raise ValidationError({"parent": "A task cannot be its own parent."})
         if task.subtasks.exists():
             raise ValidationError(
-                {"parent": "This task has subtasks of its own, so it cannot become a subtask."}
+                {
+                    "parent": "This task has subtasks of its own, so it cannot become a subtask."
+                }
             )
 
 
@@ -236,7 +246,9 @@ def _reaches(start, goal_id):
             continue
         seen.add(current)
         frontier.extend(
-            TaskDependency.objects.filter(task_id=current).values_list("blocked_by_id", flat=True)
+            TaskDependency.objects.filter(task_id=current).values_list(
+                "blocked_by_id", flat=True
+            )
         )
     return False
 
@@ -249,7 +261,9 @@ def add_dependency(*, user, task, blocked_by):
         raise ValidationError({"blocked_by": "A task cannot wait for itself."})
     if _reaches(blocked_by.pk, task.pk):
         raise ValidationError(
-            {"blocked_by": "That would create a loop: the other task already waits for this one."}
+            {
+                "blocked_by": "That would create a loop: the other task already waits for this one."
+            }
         )
     dependency, _ = TaskDependency.objects.get_or_create(
         user=user, task=task, blocked_by=blocked_by
