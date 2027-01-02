@@ -109,6 +109,9 @@ print(json.dumps({
     "root": str(settings.WHITENOISE_ROOT),
     "cookies": [settings.SESSION_COOKIE_SECURE, settings.CSRF_COOKIE_SECURE],
     "redirect": settings.SECURE_SSL_REDIRECT,
+    "hsts": [settings.SECURE_HSTS_SECONDS, settings.SECURE_HSTS_INCLUDE_SUBDOMAINS],
+    "session": [settings.SESSION_COOKIE_HTTPONLY, settings.SESSION_EXPIRE_AT_BROWSER_CLOSE, settings.SESSION_COOKIE_AGE],
+    "csrf_httponly": settings.CSRF_COOKIE_HTTPONLY,
 }))
 """
 
@@ -157,6 +160,9 @@ def test_production_settings_use_the_platform_database_and_serve_the_pwa():
     assert loaded["root"] == "/srv/dist"
     assert loaded["cookies"] == [True, True]
     assert loaded["redirect"] is True
+    assert loaded["hsts"] == [31536000, True]
+    assert loaded["session"] == [True, False, 60 * 60 * 24 * 14]
+    assert loaded["csrf_httponly"] is False
 
 
 EDGE_SECRET = "Yb7Kq2Lm9Nv4Rx8Tz1Wc6Pd3Hf5Js0Ga-Ue_Io7By2"
@@ -179,6 +185,9 @@ def test_behind_cloudflare_django_serves_no_frontend_but_keeps_its_guards():
     ]
     assert loaded["cookies"] == [True, True]
     assert loaded["redirect"] is True
+    assert loaded["hsts"] == [31536000, True]
+    assert loaded["session"] == [True, False, 60 * 60 * 24 * 14]
+    assert loaded["csrf_httponly"] is False
 
 
 @pytest.mark.parametrize(

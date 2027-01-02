@@ -27,10 +27,6 @@ export function useSubmit() {
   const [key, setKey] = useState(newId);
 
   async function run<T>(action: (key: string) => Promise<T>, success?: string): Promise<T | null> {
-    if (!app.online) {
-      setError("You are offline. Reconnect to save.");
-      return null;
-    }
     setBusy(true);
     setError("");
     setFields({});
@@ -41,6 +37,11 @@ export function useSubmit() {
       app.refresh();
       return result;
     } catch (err) {
+      if (err instanceof ApiError && err.queued) {
+        setKey(newId());
+        app.toast(err.message, "success");
+        return null;
+      }
       setFields(fieldErrors(err));
       setError(
         err instanceof ApiError && err.code === "idempotency_key_reused"

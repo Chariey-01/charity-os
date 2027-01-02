@@ -1,6 +1,5 @@
 import { Children, FormEvent, ReactElement, ReactNode, cloneElement, isValidElement, useId, useState } from "react";
 
-import { useApp } from "../app/context";
 import { Sheet } from "./ui";
 
 
@@ -58,7 +57,6 @@ export function FormActions({
   submitLabel: string;
   onCancel: () => void;
 }) {
-  const app = useApp();
   return (
     <>
       {error && (
@@ -70,7 +68,7 @@ export function FormActions({
         <button type="button" className="button secondary" onClick={onCancel}>
           Cancel
         </button>
-        <button className="button" disabled={busy || !app.online}>
+        <button className="button" disabled={busy}>
           {busy ? "Saving…" : submitLabel}
         </button>
       </div>

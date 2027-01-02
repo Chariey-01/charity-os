@@ -31,12 +31,16 @@ def b64(data):
 
 @pytest.fixture
 def user():
-    return get_user_model().objects.create_user("me@example.com", "pw", timezone="Africa/Nairobi")
+    return get_user_model().objects.create_user(
+        "me@example.com", "pw", timezone="Africa/Nairobi"
+    )
 
 
 @pytest.fixture
 def other():
-    return get_user_model().objects.create_user("them@example.com", "pw", timezone="UTC")
+    return get_user_model().objects.create_user(
+        "them@example.com", "pw", timezone="UTC"
+    )
 
 
 @pytest.fixture
@@ -66,10 +70,14 @@ def test_next_fire_respects_the_local_timezone_and_repeat():
     assert services.next_fire(weekly, base) == datetime(2026, 11, 30, 4, 30, tzinfo=UTC)
     once_past = reminder(None, repeat="once", local_date=date(2026, 11, 27))
     assert services.next_fire(once_past, base) is None
-    london = reminder(None, repeat="daily", timezone_name="Europe/London", local_time=time(7, 30))
+    london = reminder(
+        None, repeat="daily", timezone_name="Europe/London", local_time=time(7, 30)
+    )
     # Across the end of British Summer Time, 07:30 local stays 07:30 local.
     before = datetime(2026, 10, 24, 12, 0, tzinfo=UTC)
-    assert services.next_fire(london, before) == datetime(2026, 10, 25, 7, 30, tzinfo=UTC)
+    assert services.next_fire(london, before) == datetime(
+        2026, 10, 25, 7, 30, tzinfo=UTC
+    )
 
 
 def test_dispatch_sends_once_even_when_run_twice(user):
@@ -101,7 +109,10 @@ def test_a_late_reminder_is_skipped_not_sent_hours_later(user):
     item.save()
     PushSubscription.objects.create(user=user, endpoint=ENDPOINT, p256dh="k", auth="a")
     sent = []
-    services.dispatch(now=datetime(2026, 11, 27, 9, 0, tzinfo=UTC), sender=lambda d, p: sent.append(p) or True)
+    services.dispatch(
+        now=datetime(2026, 11, 27, 9, 0, tzinfo=UTC),
+        sender=lambda d, p: sent.append(p) or True,
+    )
     assert sent == []
     assert ReminderDelivery.objects.get().status == "skipped"
     item.refresh_from_db()
@@ -110,11 +121,24 @@ def test_a_late_reminder_is_skipped_not_sent_hours_later(user):
 
 def test_gone_subscriptions_are_disabled_and_no_device_is_recorded(user):
     now = timezone.now()
-    device = PushSubscription.objects.create(user=user, endpoint=ENDPOINT, p256dh="k", auth="a")
-    services.deliver(user, key="k1", title="t", body="", link="", due_at=now, now=now, sender=lambda d, p: None)
+    device = PushSubscription.objects.create(
+        user=user, endpoint=ENDPOINT, p256dh="k", auth="a"
+    )
+    services.deliver(
+        user,
+        key="k1",
+        title="t",
+        body="",
+        link="",
+        due_at=now,
+        now=now,
+        sender=lambda d, p: None,
+    )
     device.refresh_from_db()
     assert device.disabled_at is not None
-    delivery = services.deliver(user, key="k2", title="t", body="", link="", due_at=now, now=now)
+    delivery = services.deliver(
+        user, key="k2", title="t", body="", link="", due_at=now, now=now
+    )
     assert delivery.status == "no_device"
 
 
@@ -139,45 +163,75 @@ def test_preference_reminders_for_activities_about_to_start(user):
         timezone_name="Africa/Nairobi",
     )
     sent = []
-    services.dispatch(now=start - timedelta(minutes=9), sender=lambda d, p: sent.append(p) or True)
-    services.dispatch(now=start - timedelta(minutes=5), sender=lambda d, p: sent.append(p) or True)
+    services.dispatch(
+        now=start - timedelta(minutes=9), sender=lambda d, p: sent.append(p) or True
+    )
+    services.dispatch(
+        now=start - timedelta(minutes=5), sender=lambda d, p: sent.append(p) or True
+    )
     assert [p["title"] for p in sent] == ["Deep work: RAG"]
     assert sent[0]["body"] == "Starts at 09:00"
 
 
-def test_subscriptions_are_owned_and_only_known_push_services_are_accepted(client, user, other):
+def test_subscriptions_are_owned_and_only_known_push_services_are_accepted(
+    client, user, other
+):
     bad = client.post(
         f"{API}/push/subscriptions",
-        {"endpoint": "https://attacker.example/x", "keys": {"p256dh": "k", "auth": "a"}},
+        {
+            "endpoint": "https://attacker.example/x",
+            "keys": {"p256dh": "k", "auth": "a"},
+        },
         format="json",
     )
     assert bad.status_code == 400
     ok = client.post(
         f"{API}/push/subscriptions",
-        {"endpoint": ENDPOINT, "keys": {"p256dh": "k", "auth": "a"}, "device_label": "Android"},
+        {
+            "endpoint": ENDPOINT,
+            "keys": {"p256dh": "k", "auth": "a"},
+            "device_label": "Android",
+        },
         format="json",
     )
     assert ok.status_code == 201
     other_client = APIClient()
     other_client.force_authenticate(other)
     assert other_client.get(f"{API}/push/subscriptions").data == []
-    removed = other_client.post(f"{API}/push/unsubscribe", {"endpoint": ENDPOINT}, format="json")
+    removed = other_client.post(
+        f"{API}/push/unsubscribe", {"endpoint": ENDPOINT}, format="json"
+    )
     assert removed.data["removed"] == 0
     assert PushSubscription.objects.filter(user=user).count() == 1
 
 
 def test_reminder_api_validates_and_schedules(client, other):
-    missing = client.post(f"{API}/reminders", {"title": "x", "local_time": "07:30", "repeat": "weekly"}, format="json")
+    missing = client.post(
+        f"{API}/reminders",
+        {"title": "x", "local_time": "07:30", "repeat": "weekly"},
+        format="json",
+    )
     assert missing.status_code == 400
     bad_link = client.post(
         f"{API}/reminders",
-        {"title": "x", "local_time": "07:30", "repeat": "daily", "link": "https://evil.example"},
+        {
+            "title": "x",
+            "local_time": "07:30",
+            "repeat": "daily",
+            "link": "https://evil.example",
+        },
         format="json",
     )
     assert bad_link.status_code == 400
     created = client.post(
         f"{API}/reminders",
-        {"title": "Weekly review", "local_time": "18:00", "repeat": "weekly", "weekdays": [7], "link": "#/insights/review"},
+        {
+            "title": "Weekly review",
+            "local_time": "18:00",
+            "repeat": "weekly",
+            "weekdays": [7],
+            "link": "#/insights/review",
+        },
         format="json",
     )
     assert created.status_code == 201
@@ -196,14 +250,34 @@ def test_snooze_needs_a_valid_token_and_creates_a_one_off_reminder(user):
     now = timezone.now()
     PushSubscription.objects.create(user=user, endpoint=ENDPOINT, p256dh="k", auth="a")
     captured = []
-    services.deliver(user, key="k", title="Stretch", body="", link="#/today", due_at=now, now=now, sender=lambda d, p: captured.append(p) or True)
+    services.deliver(
+        user,
+        key="k",
+        title="Stretch",
+        body="",
+        link="#/today",
+        due_at=now,
+        now=now,
+        sender=lambda d, p: captured.append(p) or True,
+    )
     anonymous = APIClient()
-    assert anonymous.post(f"{API}/push/snooze", {"token": "forged"}, format="json").status_code == 400
-    response = anonymous.post(f"{API}/push/snooze", {"token": captured[0]["snooze"], "minutes": 15}, format="json")
+    assert (
+        anonymous.post(
+            f"{API}/push/snooze", {"token": "forged"}, format="json"
+        ).status_code
+        == 400
+    )
+    response = anonymous.post(
+        f"{API}/push/snooze",
+        {"token": captured[0]["snooze"], "minutes": 15},
+        format="json",
+    )
     assert response.status_code == 200
     snoozed = Reminder.objects.get(user=user, title="Stretch")
     assert snoozed.repeat == "once" and snoozed.link == "#/today"
-    assert abs((snoozed.next_fire_at - now) - timedelta(minutes=15)) < timedelta(minutes=2)
+    assert abs((snoozed.next_fire_at - now) - timedelta(minutes=15)) < timedelta(
+        minutes=2
+    )
 
 
 def test_dispatch_endpoint_requires_the_cron_secret(settings):
@@ -211,8 +285,15 @@ def test_dispatch_endpoint_requires_the_cron_secret(settings):
     settings.CHARITYOS_CRON_SECRET = ""
     assert anonymous.post(f"{API}/internal/reminders/dispatch").status_code == 403
     settings.CHARITYOS_CRON_SECRET = "s" * 40
-    assert anonymous.post(f"{API}/internal/reminders/dispatch", HTTP_X_CHARITYOS_CRON_SECRET="wrong").status_code == 403
-    ok = anonymous.post(f"{API}/internal/reminders/dispatch", HTTP_X_CHARITYOS_CRON_SECRET="s" * 40)
+    assert (
+        anonymous.post(
+            f"{API}/internal/reminders/dispatch", HTTP_X_CHARITYOS_CRON_SECRET="wrong"
+        ).status_code
+        == 403
+    )
+    ok = anonymous.post(
+        f"{API}/internal/reminders/dispatch", HTTP_X_CHARITYOS_CRON_SECRET="s" * 40
+    )
     assert ok.status_code == 200 and ok.data["sent"] == 0
     # Nothing scheduled: the scheduler may wait up to six hours.
     assert ok.data["next_due_at"] > timezone.now() + timedelta(hours=5)
@@ -225,7 +306,9 @@ def test_next_due_is_the_earliest_reminder(user):
     assert services.next_due(now) == datetime(2026, 11, 27, 6, 0, tzinfo=UTC)
 
 
-def test_web_push_payload_is_encrypted_for_the_device_and_signed(user, settings, monkeypatch):
+def test_web_push_payload_is_encrypted_for_the_device_and_signed(
+    user, settings, monkeypatch
+):
     """A real pywebpush round trip: the captured request decrypts with the
     device's key, and carries a VAPID signature for our public key."""
     from io import StringIO
@@ -259,7 +342,10 @@ def test_web_push_payload_is_encrypted_for_the_device_and_signed(user, settings,
     assert services.send_push(device, {"title": "Hello"}) is True
     assert captured["url"] == ENDPOINT
     plain = http_ece.decrypt(
-        captured["data"], private_key=device_key, auth_secret=auth_secret, version="aes128gcm"
+        captured["data"],
+        private_key=device_key,
+        auth_secret=auth_secret,
+        version="aes128gcm",
     )
     assert json.loads(plain) == {"title": "Hello"}
     assert keys["CHARITYOS_VAPID_PUBLIC_KEY"] in captured["headers"]["Authorization"]
@@ -268,7 +354,9 @@ def test_web_push_payload_is_encrypted_for_the_device_and_signed(user, settings,
 def test_calendar_feed_is_private_revocable_and_escaped(client, user, other):
     Task.objects.create(user=user, title="Pitch, deck; v2", due_date=date(2026, 12, 3))
     Goal.objects.create(user=user, title="Ship it", target_date=date(2027, 1, 31))
-    Task.objects.create(user=other, title="Someone else's task", due_date=date(2026, 12, 3))
+    Task.objects.create(
+        user=other, title="Someone else's task", due_date=date(2026, 12, 3)
+    )
     path = client.post(f"{API}/calendar/feed").data["path"]
     anonymous = APIClient()
     body = anonymous.get(path).content.decode()
@@ -288,7 +376,9 @@ def test_erase_user_removes_notification_records(user, client):
     now = timezone.now()
     item = reminder(user)
     item.save()
-    services.deliver(user, key="x", title="t", body="", link="", due_at=now, reminder=item, now=now)
+    services.deliver(
+        user, key="x", title="t", body="", link="", due_at=now, reminder=item, now=now
+    )
     client.post(f"{API}/calendar/feed")
     call_command("erase_user", user.email, "--confirm", user.email)
     assert not Reminder.objects.exists() and not ReminderDelivery.objects.exists()

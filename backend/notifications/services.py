@@ -34,7 +34,9 @@ SNOOZE_MAX_AGE = 60 * 60 * 24
 
 
 def push_configured():
-    return bool(settings.CHARITYOS_VAPID_PUBLIC_KEY and settings.CHARITYOS_VAPID_PRIVATE_KEY)
+    return bool(
+        settings.CHARITYOS_VAPID_PUBLIC_KEY and settings.CHARITYOS_VAPID_PRIVATE_KEY
+    )
 
 
 def next_fire(reminder, after):
@@ -65,7 +67,9 @@ def schedule(reminder, now=None):
     """Recompute ``next_fire_at`` after any change to a reminder."""
     now = now or timezone.now()
     reminder.next_fire_at = (
-        next_fire(reminder, now) if reminder.enabled and reminder.archived_at is None else None
+        next_fire(reminder, now)
+        if reminder.enabled and reminder.archived_at is None
+        else None
     )
     return reminder
 
@@ -139,7 +143,9 @@ def send_push(subscription, payload):
         return False
 
 
-def deliver(user, *, key, title, body, link, due_at, reminder=None, now=None, sender=None):
+def deliver(
+    user, *, key, title, body, link, due_at, reminder=None, now=None, sender=None
+):
     """Claim ``key`` for ``user`` and send it to every active device. Idempotent."""
     now = now or timezone.now()
     sender = sender or send_push
@@ -185,7 +191,9 @@ def deliver(user, *, key, title, body, link, due_at, reminder=None, now=None, se
             device.failure_count += 1
             device.save(update_fields=("failure_count",))
     delivery.devices = sent
-    delivery.status = ReminderDelivery.Status.SENT if sent else ReminderDelivery.Status.FAILED
+    delivery.status = (
+        ReminderDelivery.Status.SENT if sent else ReminderDelivery.Status.FAILED
+    )
     delivery.save(update_fields=("devices", "status"))
     return delivery
 
@@ -214,10 +222,14 @@ def _preference_reminders(now, sender):
     from users.models import UserPreferences
 
     count = 0
-    prefs = UserPreferences.objects.filter(reminders_enabled=True).select_related("user")
+    prefs = UserPreferences.objects.filter(reminders_enabled=True).select_related(
+        "user"
+    )
     for pref in prefs:
         user = pref.user
-        if not PushSubscription.objects.filter(user=user, disabled_at__isnull=True).exists():
+        if not PushSubscription.objects.filter(
+            user=user, disabled_at__isnull=True
+        ).exists():
             continue
         zone = ZoneInfo(user.timezone)
         local_now = now.astimezone(zone)
@@ -327,12 +339,13 @@ def dispatch(now=None, sender=None):
             locked.next_fire_at = next_fire(locked, max(due, now))
             if locked.repeat == Reminder.Repeat.ONCE:
                 locked.enabled = False
-            locked.save(update_fields=("last_fired_at", "next_fire_at", "enabled", "updated_at"))
+            locked.save(
+                update_fields=("last_fired_at", "next_fire_at", "enabled", "updated_at")
+            )
             if delivery is not None:
                 sent += 1
     sent += _preference_reminders(now, sender)
     return sent
-
 
 
 def next_due(now=None, horizon=timedelta(hours=6)):
@@ -349,24 +362,32 @@ def next_due(now=None, horizon=timedelta(hours=6)):
     cap = now + horizon
     candidates = [cap]
     first = (
-        Reminder.objects.filter(enabled=True, archived_at__isnull=True, next_fire_at__isnull=False)
+        Reminder.objects.filter(
+            enabled=True, archived_at__isnull=True, next_fire_at__isnull=False
+        )
         .order_by("next_fire_at")
         .values_list("next_fire_at", flat=True)
         .first()
     )
     if first:
         candidates.append(first)
-    prefs = UserPreferences.objects.filter(reminders_enabled=True).select_related("user")
+    prefs = UserPreferences.objects.filter(reminders_enabled=True).select_related(
+        "user"
+    )
     for pref in prefs:
         user = pref.user
-        if not PushSubscription.objects.filter(user=user, disabled_at__isnull=True).exists():
+        if not PushSubscription.objects.filter(
+            user=user, disabled_at__isnull=True
+        ).exists():
             continue
         zone = ZoneInfo(user.timezone)
         if pref.start_reminders_enabled:
             lead = timedelta(minutes=pref.reminder_lead_minutes)
             start = (
                 ScheduleEntry.objects.filter(
-                    user=user, status=ScheduleEntry.Status.SCHEDULED, start_at__gt=now + lead
+                    user=user,
+                    status=ScheduleEntry.Status.SCHEDULED,
+                    start_at__gt=now + lead,
                 )
                 .order_by("start_at")
                 .values_list("start_at", flat=True)
@@ -376,7 +397,11 @@ def next_due(now=None, horizon=timedelta(hours=6)):
                 candidates.append(start - lead)
         for enabled, at, weekday in (
             (pref.daily_planning_reminder_enabled, pref.daily_planning_time, None),
-            (pref.weekly_review_reminder_enabled, pref.weekly_review_time, pref.weekly_review_weekday),
+            (
+                pref.weekly_review_reminder_enabled,
+                pref.weekly_review_time,
+                pref.weekly_review_weekday,
+            ),
             (pref.daily_reflection_reminder_enabled, pref.daily_reflection_time, None),
             (pref.monthly_review_reminder_enabled, pref.weekly_review_time, LAST_DAY),
         ):

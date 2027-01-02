@@ -41,7 +41,12 @@ def pause(*, user, challenge, today, reason=""):
     )
     challenge.status = Challenge.Status.PAUSED
     challenge.save(update_fields=("status", "updated_at"))
-    _record(user, challenge, "paused", {"reason": (reason or "").strip(), "from": "active", "to": "paused"})
+    _record(
+        user,
+        challenge,
+        "paused",
+        {"reason": (reason or "").strip(), "from": "active", "to": "paused"},
+    )
     return challenge
 
 
@@ -52,7 +57,9 @@ def resume(*, user, challenge, today, extend=True):
         return challenge
     if challenge.status != Challenge.Status.PAUSED:
         raise ValidationError({"status": "Only a paused challenge can be resumed."})
-    open_pause = challenge.pauses.select_for_update().filter(resumed_on__isnull=True).first()
+    open_pause = (
+        challenge.pauses.select_for_update().filter(resumed_on__isnull=True).first()
+    )
     days = 0
     if open_pause:
         open_pause.resumed_on = max(today, open_pause.paused_on)
@@ -69,7 +76,12 @@ def resume(*, user, challenge, today, extend=True):
         user,
         challenge,
         "resumed",
-        {"days_paused": days, "extended_days": days if extend else 0, "from": "paused", "to": "active"},
+        {
+            "days_paused": days,
+            "extended_days": days if extend else 0,
+            "from": "paused",
+            "to": "active",
+        },
     )
     return challenge
 
@@ -84,9 +96,14 @@ def check_in(*, user, challenge, local_date, today, done=True, note=""):
         raise ValidationError({"local_date": "Check in for today or an earlier day."})
     if not challenge.start_date <= local_date <= challenge.end_date:
         raise ValidationError({"local_date": "That day is outside this challenge."})
-    if challenge.pauses.filter(paused_on__lte=local_date).filter(
-        resumed_on__gt=local_date
-    ).exists() or challenge.pauses.filter(paused_on__lte=local_date, resumed_on__isnull=True).exists():
+    if (
+        challenge.pauses.filter(paused_on__lte=local_date)
+        .filter(resumed_on__gt=local_date)
+        .exists()
+        or challenge.pauses.filter(
+            paused_on__lte=local_date, resumed_on__isnull=True
+        ).exists()
+    ):
         raise ValidationError({"local_date": "The challenge was paused that day."})
     checkin, _ = ChallengeCheckIn.objects.update_or_create(
         challenge=challenge,

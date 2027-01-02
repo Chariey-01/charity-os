@@ -3,7 +3,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useApp } from "../../app/context";
 import type { Route } from "../../app/router";
 import { EmptyState, ErrorState, Icon, Loading } from "../../components/ui";
-import { api, newId, post } from "../../lib/api";
+import { ApiError, api, newId, post } from "../../lib/api";
 import { dueLabel, groupTasks, isOpen, priorityLabel } from "../../lib/tasks";
 import { addDays, durationLabel } from "../../lib/time";
 import type { Task } from "../../lib/types";
@@ -28,6 +28,12 @@ export function QuickCapture({ dueToday = false }: { dueToday?: boolean }) {
       app.toast(`Added: ${text}`, "success");
       app.refresh();
     } catch (err) {
+      if (err instanceof ApiError && err.queued) {
+        setTitle("");
+        setKey(newId());
+        app.toast(err.message, "success");
+        return;
+      }
       app.toast(err instanceof Error ? err.message : "Could not add the task", "error");
     } finally {
       setBusy(false);
@@ -44,7 +50,7 @@ export function QuickCapture({ dueToday = false }: { dueToday?: boolean }) {
         maxLength={200}
         enterKeyHint="done"
       />
-      <button className="button small" disabled={busy || !title.trim() || !app.online}>Add</button>
+      <button className="button small" disabled={busy || !title.trim()}>Add</button>
       <button
         type="button"
         className="button secondary small"
@@ -86,7 +92,7 @@ export function TaskRow({ task }: { task: Task }) {
         className={`check ${open ? "" : "checked"}`}
         aria-label={open ? `Mark ${task.title} done` : `Reopen ${task.title}`}
         aria-pressed={!open}
-        disabled={busy || !app.online}
+        disabled={busy}
         onClick={toggle}
       >
         <Icon name="check" size={16} />

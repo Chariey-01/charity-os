@@ -41,12 +41,24 @@ TEXT_TYPES = {
     "csv": "text/csv; charset=utf-8",
 }
 OOXML = {
-    "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "word/"),
-    "xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xl/"),
-    "pptx": ("application/vnd.openxmlformats-officedocument.presentationml.presentation", "ppt/"),
+    "docx": (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "word/",
+    ),
+    "xlsx": (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "xl/",
+    ),
+    "pptx": (
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "ppt/",
+    ),
 }
 ALLOWED_EXTENSIONS = sorted(
-    {ext for exts in IMAGE_TYPES.values() for ext in exts} | set(TEXT_TYPES) | set(OOXML) | {"pdf"}
+    {ext for exts in IMAGE_TYPES.values() for ext in exts}
+    | set(TEXT_TYPES)
+    | set(OOXML)
+    | {"pdf"}
 )
 
 
@@ -68,7 +80,11 @@ _UNSAFE = re.compile(r"[\x00-\x1f\x7f/\\:*?\"<>|]+")
 
 
 def clean_filename(raw):
-    name = unicodedata.normalize("NFC", str(raw or "")).rsplit("/", 1)[-1].rsplit("\\", 1)[-1]
+    name = (
+        unicodedata.normalize("NFC", str(raw or ""))
+        .rsplit("/", 1)[-1]
+        .rsplit("\\", 1)[-1]
+    )
     name = _UNSAFE.sub("_", name).strip(" .") or "file"
     if "." in name:
         stem, ext = name.rsplit(".", 1)
@@ -230,7 +246,11 @@ def _strip_webp(data):
         i += 8 + padded
     if not out:
         raise ValueError("empty")
-    return b"RIFF" + struct.pack("<I", len(out) + 4) + b"WEBP" + bytes(out), width, height
+    return (
+        b"RIFF" + struct.pack("<I", len(out) + 4) + b"WEBP" + bytes(out),
+        width,
+        height,
+    )
 
 
 def strip_image_metadata(data, content_type):
@@ -252,7 +272,8 @@ def strip_image_metadata(data, content_type):
 
 def used_bytes(user):
     return (
-        Attachment.objects.filter(user=user).aggregate(total=Sum("byte_size"))["total"] or 0
+        Attachment.objects.filter(user=user).aggregate(total=Sum("byte_size"))["total"]
+        or 0
     )
 
 
@@ -262,10 +283,14 @@ def store(*, user, uploaded):
     if uploaded is None:
         refuse("Choose a file to upload.")
     if uploaded.size > max_bytes():
-        refuse(f"Files can be up to {max_bytes() // (1024 * 1024)} MB.", code="too_large")
+        refuse(
+            f"Files can be up to {max_bytes() // (1024 * 1024)} MB.", code="too_large"
+        )
     data = uploaded.read(max_bytes() + 1)
     if len(data) > max_bytes():
-        refuse(f"Files can be up to {max_bytes() // (1024 * 1024)} MB.", code="too_large")
+        refuse(
+            f"Files can be up to {max_bytes() // (1024 * 1024)} MB.", code="too_large"
+        )
     if not data:
         refuse("This file is empty.")
     filename = clean_filename(uploaded.name)

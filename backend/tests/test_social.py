@@ -443,13 +443,24 @@ def test_erasing_one_member_keeps_everyone_elses_data(amina, ben):
 def test_a_member_who_left_sees_only_the_group_name(amina, ben):
     a, b = as_client(amina), as_client(ben)
     gid = make_group(a)["id"]
-    code = a.post(f"{API}/groups/{gid}/join-link", {}, format="json").data["path"].split("code=")[1]
+    code = (
+        a.post(f"{API}/groups/{gid}/join-link", {}, format="json")
+        .data["path"]
+        .split("code=")[1]
+    )
     b.post(f"{API}/groups/join", {"code": code}, format="json")
     b.post(f"{API}/groups/{gid}/leave")
     view = b.get(f"{API}/groups/{gid}").data
     assert view["membership"] == "left" and "members" not in view and "feed" not in view
     assert b.post(f"{API}/groups/{gid}/checkin", {}, format="json").status_code == 403
-    assert b.post(f"{API}/posts", {"audience": "group", "group": gid, "title": "x"}, format="json").status_code == 400
+    assert (
+        b.post(
+            f"{API}/posts",
+            {"audience": "group", "group": gid, "title": "x"},
+            format="json",
+        ).status_code
+        == 400
+    )
 
 
 def test_anonymous_requests_are_refused(amina):

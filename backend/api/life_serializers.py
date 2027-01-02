@@ -48,7 +48,9 @@ class WeeklyPlanSerializer(OwnedModelSerializer):
 
     def get_outcomes(self, obj):
         return WeeklyOutcomeSerializer(
-            obj.outcomes.select_related("goal", "project").order_by("position", "created_at"),
+            obj.outcomes.select_related("goal", "project").order_by(
+                "position", "created_at"
+            ),
             many=True,
             context=self.context,
         ).data
@@ -113,7 +115,9 @@ class HabitSerializer(OwnedModelSerializer):
         if not isinstance(value, list) or any(
             not isinstance(day, int) or not 1 <= day <= 7 for day in value
         ):
-            raise serializers.ValidationError("Use weekday numbers 1 (Monday) to 7 (Sunday).")
+            raise serializers.ValidationError(
+                "Use weekday numbers 1 (Monday) to 7 (Sunday)."
+            )
         return sorted(set(value))
 
     def validate(self, attrs):
@@ -123,7 +127,9 @@ class HabitSerializer(OwnedModelSerializer):
             return getattr(self.instance, field) if self.instance else default
 
         if merged("cadence", "daily") == "weekdays" and not merged("weekdays", []):
-            raise serializers.ValidationError({"weekdays": ["Choose at least one day."]})
+            raise serializers.ValidationError(
+                {"weekdays": ["Choose at least one day."]}
+            )
         if merged("cadence", "daily") == "weekly" and not merged("times_per_week"):
             raise serializers.ValidationError(
                 {"times_per_week": ["How many days a week? Choose 1 to 7."]}
@@ -186,7 +192,11 @@ class ProjectResourceSerializer(OwnedModelSerializer):
         read_only_fields = ("user",)
 
     def get_attachment_url(self, obj):
-        return f"/api/v1/attachments/{obj.attachment_id}/content" if obj.attachment_id else None
+        return (
+            f"/api/v1/attachments/{obj.attachment_id}/content"
+            if obj.attachment_id
+            else None
+        )
 
     def get_attachment_name(self, obj):
         return obj.attachment.filename if obj.attachment_id else None
@@ -196,8 +206,14 @@ class ProjectResourceSerializer(OwnedModelSerializer):
         return value
 
     def validate(self, attrs):
-        if self.instance is not None and "project" in attrs and attrs["project"] != self.instance.project:
-            raise serializers.ValidationError({"project": ["A resource stays with its project."]})
+        if (
+            self.instance is not None
+            and "project" in attrs
+            and attrs["project"] != self.instance.project
+        ):
+            raise serializers.ValidationError(
+                {"project": ["A resource stays with its project."]}
+            )
         url = attrs.get("url", getattr(self.instance, "url", ""))
         attachment = attrs.get("attachment", getattr(self.instance, "attachment", None))
         if bool(url) == bool(attachment):

@@ -141,7 +141,9 @@ class ChallengeSerializer(serializer_for(Challenge)):
             instance = super().update(instance, validated_data)
             today = self.context.get("today") or _user_today(user)
             if target == "paused":
-                return challenge_services.pause(user=user, challenge=instance, today=today)
+                return challenge_services.pause(
+                    user=user, challenge=instance, today=today
+                )
             instance = challenge_services.resume(
                 user=user, challenge=instance, today=today, extend=False
             )
@@ -169,6 +171,8 @@ class ChallengeSerializer(serializer_for(Challenge)):
                 },
             )
         return challenge
+
+
 AreaSerializer = serializer_for(Area)
 DailyCapacitySerializer = serializer_for(DailyCapacity)
 DailyPlanSerializer = serializer_for(DailyPlan)
@@ -219,7 +223,13 @@ class TaskSerializer(OwnedModelSerializer):
     class Meta:
         model = Task
         fields = "__all__"
-        read_only_fields = ("user", "completed_at", "cancelled_at", "series_id", "occurrence")
+        read_only_fields = (
+            "user",
+            "completed_at",
+            "cancelled_at",
+            "series_id",
+            "occurrence",
+        )
 
     def _count(self, obj, name, compute):
         value = getattr(obj, name, None)
@@ -227,14 +237,18 @@ class TaskSerializer(OwnedModelSerializer):
 
     def get_subtasks_total(self, obj):
         return self._count(
-            obj, "n_subtasks", lambda: obj.subtasks.filter(archived_at__isnull=True).count()
+            obj,
+            "n_subtasks",
+            lambda: obj.subtasks.filter(archived_at__isnull=True).count(),
         )
 
     def get_subtasks_done(self, obj):
         return self._count(
             obj,
             "n_subtasks_done",
-            lambda: obj.subtasks.filter(archived_at__isnull=True, status="done").count(),
+            lambda: obj.subtasks.filter(
+                archived_at__isnull=True, status="done"
+            ).count(),
         )
 
     def get_waiting_on(self, obj):
@@ -243,7 +257,8 @@ class TaskSerializer(OwnedModelSerializer):
             obj,
             "n_waiting_on",
             lambda: obj.dependencies.filter(
-                blocked_by__status__in=Task.OPEN_STATUSES, blocked_by__archived_at__isnull=True
+                blocked_by__status__in=Task.OPEN_STATUSES,
+                blocked_by__archived_at__isnull=True,
             ).count(),
         )
 
@@ -492,7 +507,11 @@ class EvidenceSerializer(OwnedModelSerializer):
     attachment_name = serializers.SerializerMethodField()
 
     def get_attachment_url(self, obj):
-        return f"/api/v1/attachments/{obj.attachment_id}/content" if obj.attachment_id else None
+        return (
+            f"/api/v1/attachments/{obj.attachment_id}/content"
+            if obj.attachment_id
+            else None
+        )
 
     def get_attachment_name(self, obj):
         return obj.attachment.filename if obj.attachment_id else None
@@ -521,14 +540,23 @@ class EvidenceSerializer(OwnedModelSerializer):
                 )
             if kind == "image" and attachment.kind != "image":
                 raise serializers.ValidationError(
-                    {"attachment": "Image evidence needs a picture (PNG, JPEG or WebP)."}
+                    {
+                        "attachment": "Image evidence needs a picture (PNG, JPEG or WebP)."
+                    }
                 )
         elif attachment is not None:
             raise serializers.ValidationError(
                 {"attachment": "Only image or file evidence carries an upload."}
             )
         if self.instance is not None:
-            parents = ("task", "session", "roadmap_node", "accomplishment", "goal", "milestone")
+            parents = (
+                "task",
+                "session",
+                "roadmap_node",
+                "accomplishment",
+                "goal",
+                "milestone",
+            )
             for field in parents:
                 if field in attrs and attrs[field] != getattr(self.instance, field):
                     raise serializers.ValidationError(

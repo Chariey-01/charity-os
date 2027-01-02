@@ -60,7 +60,12 @@ def available_years(user):
         (FocusSession, "started_at"),
         (Accomplishment, "created_at"),
     ):
-        first = model.objects.filter(user=user).order_by(field).values_list(field, flat=True).first()
+        first = (
+            model.objects.filter(user=user)
+            .order_by(field)
+            .values_list(field, flat=True)
+            .first()
+        )
         if first:
             years.add(_local(first, zone).year)
     years.add(datetime.now(zone).year)
@@ -165,9 +170,7 @@ def journey(user, year):
     ).select_related("task", "roadmap_node", "session", "accomplishment")
     for item in evidence:
         counts["evidence"] += 1
-        parent = (
-            item.task or item.roadmap_node or item.session or item.accomplishment
-        )
+        parent = item.task or item.roadmap_node or item.session or item.accomplishment
         entries.append(
             {
                 "id": f"evidence:{item.pk}",
@@ -181,10 +184,14 @@ def journey(user, year):
 
     # Work and time, per month: tasks completed (workstream as recorded at
     # completion) and focus minutes actually tracked.
-    months = defaultdict(lambda: {"tasks_completed": 0, "focus_minutes": 0, "areas": Counter()})
+    months = defaultdict(
+        lambda: {"tasks_completed": 0, "focus_minutes": 0, "areas": Counter()}
+    )
     completions = PlanningEvent.objects.filter(
         user=user, created_at__gte=start, created_at__lt=end
-    ).filter(Q(event_type="completed") | Q(event_type="status_changed", snapshot__to="done"))
+    ).filter(
+        Q(event_type="completed") | Q(event_type="status_changed", snapshot__to="done")
+    )
     for event in completions:
         month = _local(event.created_at, zone).strftime("%Y-%m")
         months[month]["tasks_completed"] += 1

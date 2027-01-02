@@ -180,6 +180,11 @@ function TaskForm({
         : await post<Task>("/tasks", body, { idempotencyKey: createKey });
       onSaved(saved);
     } catch (err) {
+      if (err instanceof ApiError && err.queued) {
+        app.toast(err.message, "success");
+        onCancel();
+        return;
+      }
       if (err instanceof ApiError && Object.keys(err.fields).length) {
         setFields(
           Object.fromEntries(Object.entries(err.fields).map(([key, value]) => [key, Array.isArray(value) ? value[0] : String(value)])),
@@ -340,7 +345,7 @@ function TaskForm({
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="button-row">
         <button type="button" className="button secondary" onClick={onCancel}>Cancel</button>
-        <button className="button" disabled={busy || !app.online}>{busy ? "Saving…" : task ? "Save" : "Add task"}</button>
+        <button className="button" disabled={busy}>{busy ? "Saving…" : task ? "Save" : "Add task"}</button>
       </div>
     </form>
   );
