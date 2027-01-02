@@ -32,7 +32,9 @@ def _date(value, field, default=None):
 
 
 def _invalid(exc):
-    return serializers.ValidationError(getattr(exc, "message_dict", None) or {"detail": exc.messages})
+    return serializers.ValidationError(
+        getattr(exc, "message_dict", None) or {"detail": exc.messages}
+    )
 
 
 def _group(request, pk):
@@ -67,19 +69,27 @@ def groups(request):
         try:
             days = int(data.get("days_per_week") or 7)
         except (TypeError, ValueError) as exc:
-            raise serializers.ValidationError({"days_per_week": ["Choose 1 to 7."]}) from exc
+            raise serializers.ValidationError(
+                {"days_per_week": ["Choose 1 to 7."]}
+            ) from exc
         try:
             group = social.create_group(
                 user=request.user,
                 name=str(data.get("name") or ""),
                 description=str(data.get("description") or ""),
-                start_date=_date(data.get("start_date"), "start_date", local_today(request.user)),
-                end_date=_date(data.get("end_date"), "end_date") or local_today(request.user),
+                start_date=_date(
+                    data.get("start_date"), "start_date", local_today(request.user)
+                ),
+                end_date=_date(data.get("end_date"), "end_date")
+                or local_today(request.user),
                 days_per_week=days,
             )
         except DjangoValidationError as exc:
             raise _invalid(exc) from exc
-        return Response(social.group_overview(request.user, group, local_today(request.user)), status=201)
+        return Response(
+            social.group_overview(request.user, group, local_today(request.user)),
+            status=201,
+        )
     return Response(social.my_groups(request.user))
 
 
@@ -87,7 +97,9 @@ def groups(request):
 def group_detail(request, pk):
     group = _member_group(request, pk)
     try:
-        return Response(social.group_overview(request.user, group, local_today(request.user)))
+        return Response(
+            social.group_overview(request.user, group, local_today(request.user))
+        )
     except PermissionDenied:
         member = social.membership(request.user, group)
         # Invited but not yet joined: enough to decide, nothing more.
@@ -119,27 +131,51 @@ def _group_action(handler):
 
 group_invite = _group_action(
     lambda request, group: Response(
-        {"status": social.invite_to_group(user=request.user, group=group, email=str(request.data.get("email") or "")).status},
+        {
+            "status": social.invite_to_group(
+                user=request.user,
+                group=group,
+                email=str(request.data.get("email") or ""),
+            ).status
+        },
         status=201,
     )
 )
 group_respond = _group_action(
     lambda request, group: Response(
-        {"membership": social.respond(user=request.user, group=group, accept=request.data.get("accept") is True).status}
+        {
+            "membership": social.respond(
+                user=request.user,
+                group=group,
+                accept=request.data.get("accept") is True,
+            ).status
+        }
     )
 )
 group_leave = _group_action(
-    lambda request, group: Response({"membership": social.leave(user=request.user, group=group).status})
+    lambda request, group: Response(
+        {"membership": social.leave(user=request.user, group=group).status}
+    )
 )
 group_status = _group_action(
     lambda request, group: Response(
-        {"status": social.set_group_status(user=request.user, group=group, status=str(request.data.get("status") or "")).status}
+        {
+            "status": social.set_group_status(
+                user=request.user,
+                group=group,
+                status=str(request.data.get("status") or ""),
+            ).status
+        }
     )
 )
 
 
 def _join_link(request, group):
-    code = social.new_join_code(user=request.user, group=group, enabled=request.data.get("enabled", True) is not False)
+    code = social.new_join_code(
+        user=request.user,
+        group=group,
+        enabled=request.data.get("enabled", True) is not False,
+    )
     return Response({"path": f"/#/community/join?code={code}" if code else None})
 
 
@@ -164,7 +200,9 @@ group_checkin = _group_action(_checkin)
 @api_view(["POST"])
 def group_join(request):
     try:
-        group = social.join_with_code(user=request.user, code=str(request.data.get("code") or ""))
+        group = social.join_with_code(
+            user=request.user, code=str(request.data.get("code") or "")
+        )
     except DjangoValidationError as exc:
         raise _invalid(exc) from exc
     return Response({"id": str(group.pk), "name": group.name})
@@ -178,7 +216,9 @@ def feed(request):
     before = request.query_params.get("before")
     moment = parse_datetime(before) if before else None
     if before and moment is None:
-        raise serializers.ValidationError({"before": ["Use the next_before value from the last page."]})
+        raise serializers.ValidationError(
+            {"before": ["Use the next_before value from the last page."]}
+        )
     return Response(social.feed(request.user, before=moment))
 
 
@@ -224,7 +264,9 @@ def post_archive(request, pk):
 def post_kudos(request, pk):
     post = _post(request, pk)
     try:
-        social.give_kudos(user=request.user, post=post, remove=request.data.get("remove") is True)
+        social.give_kudos(
+            user=request.user, post=post, remove=request.data.get("remove") is True
+        )
     except DjangoValidationError as exc:
         raise _invalid(exc) from exc
     return Response(social.post_payload(post, request.user))
@@ -234,7 +276,9 @@ def post_kudos(request, pk):
 def post_comments(request, pk):
     post = _post(request, pk)
     try:
-        social.comment(user=request.user, post=post, body=str(request.data.get("body") or ""))
+        social.comment(
+            user=request.user, post=post, body=str(request.data.get("body") or "")
+        )
     except DjangoValidationError as exc:
         raise _invalid(exc) from exc
     return Response(social.post_payload(post, request.user, comments=0), status=201)
@@ -260,7 +304,9 @@ def notifications(request):
     rows = Notification.objects.filter(user=request.user).order_by("-created_at")[:100]
     return Response(
         {
-            "unread": Notification.objects.filter(user=request.user, read_at__isnull=True).count(),
+            "unread": Notification.objects.filter(
+                user=request.user, read_at__isnull=True
+            ).count(),
             "items": [
                 {
                     "id": str(n.pk),
@@ -283,7 +329,9 @@ def notifications_read(request):
     ids = request.data.get("ids")
     if ids is not None:
         if not isinstance(ids, list):
-            raise serializers.ValidationError({"ids": ["Send a list of ids, or nothing to mark all."]})
+            raise serializers.ValidationError(
+                {"ids": ["Send a list of ids, or nothing to mark all."]}
+            )
         queryset = queryset.filter(pk__in=ids)
     try:
         marked = queryset.update(read_at=timezone.now())
@@ -294,4 +342,10 @@ def notifications_read(request):
 
 @api_view(["GET"])
 def notifications_unread(request):
-    return Response({"unread": Notification.objects.filter(user=request.user, read_at__isnull=True).count()})
+    return Response(
+        {
+            "unread": Notification.objects.filter(
+                user=request.user, read_at__isnull=True
+            ).count()
+        }
+    )

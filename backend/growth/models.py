@@ -54,7 +54,9 @@ class VisionItem(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="vision_items"
     )
-    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.ASPIRATION)
+    kind = models.CharField(
+        max_length=16, choices=Kind.choices, default=Kind.ASPIRATION
+    )
     title = models.CharField(max_length=160)
     statement = models.TextField(blank=True, default="")
     # A free-text vision category ("Career", "Health", "Faith"), user-defined.
@@ -78,7 +80,9 @@ class VisionItem(models.Model):
     # Supporting links: [{"label": str, "url": "https://..."}], at most 20.
     links = models.JSONField(default=list, blank=True)
     target_year = models.PositiveSmallIntegerField(null=True, blank=True)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.ACTIVE
+    )
     realised_at = models.DateTimeField(null=True, blank=True)
     realised_note = models.TextField(blank=True, default="")
     realised_evidence_url = models.URLField(blank=True, default="")
@@ -117,7 +121,10 @@ class VisionItem(models.Model):
             ),
         ]
         indexes = [
-            models.Index(fields=("user", "archived_at", "position"), name="growth_vision_user_idx")
+            models.Index(
+                fields=("user", "archived_at", "position"),
+                name="growth_vision_user_idx",
+            )
         ]
 
 
@@ -182,8 +189,12 @@ class Goal(models.Model):
         on_delete=models.RESTRICT,
         related_name="goals",
     )
-    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.QUALITATIVE)
-    horizon = models.CharField(max_length=6, choices=Horizon.choices, default=Horizon.SHORT)
+    kind = models.CharField(
+        max_length=12, choices=Kind.choices, default=Kind.QUALITATIVE
+    )
+    horizon = models.CharField(
+        max_length=6, choices=Horizon.choices, default=Horizon.SHORT
+    )
     # 0 low, 1 normal, 2 high, 3 critical (the same scale as projects).
     priority = models.PositiveSmallIntegerField(default=1)
     review_cadence = models.CharField(
@@ -199,7 +210,9 @@ class Goal(models.Model):
     )
     start_date = models.DateField(null=True, blank=True)
     target_date = models.DateField(null=True, blank=True)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.ACTIVE
+    )
     completed_at = models.DateTimeField(null=True, blank=True)
     completion_note = models.TextField(blank=True, default="")
     archived_at = models.DateTimeField(null=True, blank=True)
@@ -249,7 +262,9 @@ class Goal(models.Model):
             ),
         ]
         indexes = [
-            models.Index(fields=("user", "archived_at", "status"), name="growth_goal_user_idx")
+            models.Index(
+                fields=("user", "archived_at", "status"), name="growth_goal_user_idx"
+            )
         ]
 
 
@@ -272,7 +287,9 @@ class GoalDependency(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    goal = models.ForeignKey(Goal, on_delete=models.CASCADE, related_name="dependencies")
+    goal = models.ForeignKey(
+        Goal, on_delete=models.CASCADE, related_name="dependencies"
+    )
     depends_on = models.ForeignKey(
         Goal, on_delete=models.CASCADE, related_name="dependents"
     )
@@ -328,7 +345,9 @@ class Project(models.Model):
         on_delete=models.RESTRICT,
         related_name="projects",
     )
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.ACTIVE
+    )
     priority = models.PositiveSmallIntegerField(default=1)
     start_date = models.DateField(null=True, blank=True)
     deadline = models.DateField(null=True, blank=True)
@@ -348,7 +367,13 @@ class Project(models.Model):
             ),
             models.CheckConstraint(
                 condition=models.Q(
-                    status__in=("planning", "active", "on_hold", "completed", "cancelled")
+                    status__in=(
+                        "planning",
+                        "active",
+                        "on_hold",
+                        "completed",
+                        "cancelled",
+                    )
                 ),
                 name="growth_project_status_valid",
             ),
@@ -433,7 +458,11 @@ class Milestone(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="milestones"
     )
     goal = models.ForeignKey(
-        Goal, null=True, blank=True, on_delete=models.RESTRICT, related_name="milestones"
+        Goal,
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="milestones",
     )
     project = models.ForeignKey(
         Project,
@@ -464,9 +493,15 @@ class Milestone(models.Model):
         constraints = [
             models.CheckConstraint(
                 condition=(
-                    models.Q(goal__isnull=False, project__isnull=True, challenge__isnull=True)
-                    | models.Q(goal__isnull=True, project__isnull=False, challenge__isnull=True)
-                    | models.Q(goal__isnull=True, project__isnull=True, challenge__isnull=False)
+                    models.Q(
+                        goal__isnull=False, project__isnull=True, challenge__isnull=True
+                    )
+                    | models.Q(
+                        goal__isnull=True, project__isnull=False, challenge__isnull=True
+                    )
+                    | models.Q(
+                        goal__isnull=True, project__isnull=True, challenge__isnull=False
+                    )
                 ),
                 name="growth_milestone_one_parent",
             ),
@@ -523,7 +558,9 @@ class ActivityEvent(models.Model):
 
     class Meta:
         indexes = [
-            models.Index(fields=("user", "-occurred_at"), name="growth_activity_user_idx"),
+            models.Index(
+                fields=("user", "-occurred_at"), name="growth_activity_user_idx"
+            ),
             models.Index(
                 fields=("user", "subject_type", "subject_id"),
                 name="growth_activity_subject_idx",
@@ -546,7 +583,9 @@ class JournalEntry(models.Model):
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="journal"
     )
-    kind = models.CharField(max_length=12, choices=Kind.choices, default=Kind.REFLECTION)
+    kind = models.CharField(
+        max_length=12, choices=Kind.choices, default=Kind.REFLECTION
+    )
     title = models.CharField(max_length=180)
     body = models.TextField(blank=True, default="")
     local_date = models.DateField()
@@ -554,10 +593,18 @@ class JournalEntry(models.Model):
         Goal, null=True, blank=True, on_delete=models.RESTRICT, related_name="journal"
     )
     project = models.ForeignKey(
-        Project, null=True, blank=True, on_delete=models.RESTRICT, related_name="journal"
+        Project,
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="journal",
     )
     vision = models.ForeignKey(
-        VisionItem, null=True, blank=True, on_delete=models.RESTRICT, related_name="journal"
+        VisionItem,
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="journal",
     )
     # Previous wording, oldest first: [{"title", "body", "replaced_at"}].
     revisions = models.JSONField(default=list, blank=True)

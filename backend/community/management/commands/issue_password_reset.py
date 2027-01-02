@@ -12,10 +12,14 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--email", required=True)
-        parser.add_argument("--site", default="https://charityos.charity-jk.workers.dev")
+        parser.add_argument(
+            "--site", default="https://charityos.charity-jk.workers.dev"
+        )
 
     def handle(self, *args, email, site, **options):
-        user = get_user_model().objects.filter(email__iexact=email, is_active=True).first()
+        user = (
+            get_user_model().objects.filter(email__iexact=email, is_active=True).first()
+        )
         if user is None:
             raise CommandError("No active account with that email.")
         uid, token = reset_link_parts(user)

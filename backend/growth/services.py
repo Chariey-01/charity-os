@@ -170,7 +170,9 @@ def _goal_snapshot(goal):
         "area": area_snapshot(goal.area),
         "vision": goal.vision.title if goal.vision_id else None,
         "kind": goal.kind,
-        "target_value": str(goal.target_value) if goal.target_value is not None else None,
+        "target_value": str(goal.target_value)
+        if goal.target_value is not None
+        else None,
         "metric_unit": goal.metric_unit,
     }
 
@@ -308,7 +310,9 @@ def goal_progress(goal, today=None):
         and ratio is not None
         and goal.target_date > goal.start_date
     ):
-        elapsed = (today - goal.start_date).days / (goal.target_date - goal.start_date).days
+        elapsed = (today - goal.start_date).days / (
+            goal.target_date - goal.start_date
+        ).days
         # More than a fifth of the time ahead of the measured progress.
         at_risk = elapsed - ratio > 0.2 and elapsed > 0.25
     return {
@@ -381,7 +385,9 @@ def set_project_status(*, user, project, status, note=""):
     if previous == status:
         return project
     project.status = status
-    project.completed_at = timezone.now() if status == Project.Status.COMPLETED else None
+    project.completed_at = (
+        timezone.now() if status == Project.Status.COMPLETED else None
+    )
     project.save()
     record(
         user=user,
@@ -456,7 +462,10 @@ def _plain(value):
     if hasattr(value, "isoformat"):
         return value.isoformat()
     if hasattr(value, "pk"):
-        return {"id": str(value.pk), "label": str(getattr(value, "title", "") or getattr(value, "name", ""))}
+        return {
+            "id": str(value.pk),
+            "label": str(getattr(value, "title", "") or getattr(value, "name", "")),
+        }
     return str(value)
 
 
@@ -517,7 +526,9 @@ def _goal_reaches(start_id, target_id):
             continue
         seen.add(current)
         frontier.extend(
-            GoalDependency.objects.filter(goal_id=current).values_list("depends_on_id", flat=True)
+            GoalDependency.objects.filter(goal_id=current).values_list(
+                "depends_on_id", flat=True
+            )
         )
     return False
 
@@ -530,7 +541,9 @@ def add_goal_dependency(*, user, goal, depends_on):
         raise ValidationError({"depends_on": "A goal cannot depend on itself."})
     if _goal_reaches(depends_on.pk, goal.pk):
         raise ValidationError(
-            {"depends_on": "That would create a loop: the other goal already depends on this one."}
+            {
+                "depends_on": "That would create a loop: the other goal already depends on this one."
+            }
         )
     dependency, _ = GoalDependency.objects.get_or_create(
         user=user, goal=goal, depends_on=depends_on
@@ -547,7 +560,9 @@ def vision_movement(vision, today):
 
     goals = [goal for goal in vision.goals.all() if goal.archived_at is None]
     goal_ids = [goal.pk for goal in goals]
-    milestones = Milestone.objects.filter(goal_id__in=goal_ids, archived_at__isnull=True)
+    milestones = Milestone.objects.filter(
+        goal_id__in=goal_ids, archived_at__isnull=True
+    )
     last_event = (
         ActivityEvent.objects.filter(user_id=vision.user_id)
         .filter(
@@ -562,7 +577,9 @@ def vision_movement(vision, today):
         .order_by("-occurred_at")
         .first()
     )
-    evidence = Evidence.objects.filter(user_id=vision.user_id, archived_at__isnull=True).filter(
+    evidence = Evidence.objects.filter(
+        user_id=vision.user_id, archived_at__isnull=True
+    ).filter(
         models.Q(goal_id__in=goal_ids)
         | models.Q(milestone__goal_id__in=goal_ids)
         | models.Q(task__goal_id__in=goal_ids)
@@ -570,7 +587,9 @@ def vision_movement(vision, today):
     return {
         "goals_total": len(goals),
         "goals_active": sum(1 for goal in goals if goal.status == Goal.Status.ACTIVE),
-        "goals_completed": sum(1 for goal in goals if goal.status == Goal.Status.COMPLETED),
+        "goals_completed": sum(
+            1 for goal in goals if goal.status == Goal.Status.COMPLETED
+        ),
         "milestones_total": milestones.count(),
         "milestones_done": milestones.filter(status=Milestone.Status.DONE).count(),
         "evidence": evidence.count(),

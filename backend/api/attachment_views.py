@@ -48,16 +48,23 @@ class AttachmentViewSet(viewsets.ReadOnlyModelViewSet):
     def filter_queryset(self, queryset):
         queryset = super().filter_queryset(queryset)
         if self.action == "list":
-            queryset = filter_archived(queryset, self.request.query_params.get("archived"))
+            queryset = filter_archived(
+                queryset, self.request.query_params.get("archived")
+            )
         return queryset
 
     def create(self, request):
         try:
-            attachment = services.store(user=request.user, uploaded=request.FILES.get("file"))
+            attachment = services.store(
+                user=request.user, uploaded=request.FILES.get("file")
+            )
         except DjangoValidationError as exc:
             raise serializers.ValidationError(exc.message_dict) from exc
         return Response(
-            {**self.get_serializer(attachment).data, "storage": self._usage(request.user)},
+            {
+                **self.get_serializer(attachment).data,
+                "storage": self._usage(request.user),
+            },
             status=201,
         )
 
@@ -70,13 +77,19 @@ class AttachmentViewSet(viewsets.ReadOnlyModelViewSet):
 
     @staticmethod
     def _usage(user):
-        return {"used_bytes": services.used_bytes(user), "quota_bytes": services.quota_bytes()}
+        return {
+            "used_bytes": services.used_bytes(user),
+            "quota_bytes": services.quota_bytes(),
+        }
 
     @action(detail=False, methods=["get"])
     def usage(self, request):
         return Response(
-            {**self._usage(request.user), "max_file_bytes": services.max_bytes(),
-             "allowed_extensions": services.ALLOWED_EXTENSIONS}
+            {
+                **self._usage(request.user),
+                "max_file_bytes": services.max_bytes(),
+                "allowed_extensions": services.ALLOWED_EXTENSIONS,
+            }
         )
 
     @action(detail=True, methods=["get"])
@@ -84,12 +97,16 @@ class AttachmentViewSet(viewsets.ReadOnlyModelViewSet):
         attachment = self.get_object()
         data = services.stored_bytes(attachment)
         response = HttpResponse(data, content_type=attachment.content_type)
-        disposition = "inline" if attachment.content_type in INLINE_TYPES else "attachment"
+        disposition = (
+            "inline" if attachment.content_type in INLINE_TYPES else "attachment"
+        )
         response["Content-Disposition"] = (
             f"{disposition}; filename*=UTF-8''{quote(attachment.filename)}"
         )
         response["X-Content-Type-Options"] = "nosniff"
-        response["Content-Security-Policy"] = "default-src 'none'; img-src 'self'; sandbox"
+        response["Content-Security-Policy"] = (
+            "default-src 'none'; img-src 'self'; sandbox"
+        )
         response["Cross-Origin-Resource-Policy"] = "same-origin"
         # A file never changes under its id, so the owner's browser may keep
         # images briefly; other files are never stored by the browser.

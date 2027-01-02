@@ -47,7 +47,9 @@ class Routine(models.Model):
                 name="habits_routine_active_name_ci_unique",
             ),
             models.CheckConstraint(
-                condition=models.Q(time_of_day__in=("morning", "midday", "evening", "anytime")),
+                condition=models.Q(
+                    time_of_day__in=("morning", "midday", "evening", "anytime")
+                ),
                 name="habits_routine_time_valid",
             ),
         ]
@@ -80,17 +82,25 @@ class Habit(models.Model):
     routine = models.ForeignKey(
         Routine, null=True, blank=True, on_delete=models.RESTRICT, related_name="habits"
     )
-    cadence = models.CharField(max_length=8, choices=Cadence.choices, default=Cadence.DAILY)
+    cadence = models.CharField(
+        max_length=8, choices=Cadence.choices, default=Cadence.DAILY
+    )
     # ISO weekdays (1 = Monday) for "weekdays".
     weekdays = models.JSONField(default=list, blank=True)
     # How many days a week for "weekly".
     times_per_week = models.PositiveSmallIntegerField(null=True, blank=True)
-    measure = models.CharField(max_length=7, choices=Measure.choices, default=Measure.CHECK)
+    measure = models.CharField(
+        max_length=7, choices=Measure.choices, default=Measure.CHECK
+    )
     # For count/minutes: the amount that counts as done on a day.
-    target_value = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    target_value = models.DecimalField(
+        max_digits=8, decimal_places=2, null=True, blank=True
+    )
     unit = models.CharField(max_length=30, blank=True, default="")
     start_date = models.DateField()
-    status = models.CharField(max_length=6, choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(
+        max_length=6, choices=Status.choices, default=Status.ACTIVE
+    )
     # Paused intervals [{"from": "YYYY-MM-DD", "to": "YYYY-MM-DD" | null}]:
     # days inside them are never counted as missed.
     pauses = models.JSONField(default=list, blank=True)
@@ -153,7 +163,9 @@ class HabitLog(models.Model):
                 condition=models.Q(value__gte=0), name="habits_log_value_not_negative"
             ),
         ]
-        indexes = [models.Index(fields=("user", "local_date"), name="habits_log_user_date_idx")]
+        indexes = [
+            models.Index(fields=("user", "local_date"), name="habits_log_user_date_idx")
+        ]
 
 
 class ReadingItem(models.Model):
@@ -206,7 +218,8 @@ class ReadingItem(models.Model):
                 name="habits_reading_status_valid",
             ),
             models.CheckConstraint(
-                condition=models.Q(rating__isnull=True) | models.Q(rating__range=(1, 5)),
+                condition=models.Q(rating__isnull=True)
+                | models.Q(rating__range=(1, 5)),
                 name="habits_reading_rating_valid",
             ),
             models.CheckConstraint(
@@ -215,7 +228,8 @@ class ReadingItem(models.Model):
                 name="habits_reading_page_within_total",
             ),
             models.CheckConstraint(
-                condition=~models.Q(status="finished") | models.Q(finished_on__isnull=False),
+                condition=~models.Q(status="finished")
+                | models.Q(finished_on__isnull=False),
                 name="habits_reading_finished_has_date",
             ),
         ]
@@ -226,7 +240,9 @@ class ReadingLog(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    item = models.ForeignKey(ReadingItem, on_delete=models.RESTRICT, related_name="logs")
+    item = models.ForeignKey(
+        ReadingItem, on_delete=models.RESTRICT, related_name="logs"
+    )
     local_date = models.DateField()
     pages = models.PositiveIntegerField(default=0)
     minutes = models.PositiveIntegerField(default=0)
@@ -237,10 +253,13 @@ class ReadingLog(models.Model):
     class Meta:
         constraints = [
             models.CheckConstraint(
-                condition=models.Q(pages__gt=0) | models.Q(minutes__gt=0) | ~models.Q(note=""),
+                condition=models.Q(pages__gt=0)
+                | models.Q(minutes__gt=0)
+                | ~models.Q(note=""),
                 name="habits_reading_log_not_empty",
             ),
             models.CheckConstraint(
-                condition=models.Q(minutes__lte=1440), name="habits_reading_log_minutes_valid"
+                condition=models.Q(minutes__lte=1440),
+                name="habits_reading_log_minutes_valid",
             ),
         ]
