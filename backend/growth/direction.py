@@ -22,26 +22,33 @@ def direction(user, today):
     since = now - timedelta(days=30)
     goals = []
     for goal in (
-        Goal.objects.filter(user=user, archived_at__isnull=True, status__in=("active", "paused"))
+        Goal.objects.filter(
+            user=user, archived_at__isnull=True, status__in=("active", "paused")
+        )
         .prefetch_related("milestones", "tasks", "checkins")
         .order_by("target_date", "created_at")
     ):
         progress = goal_progress(goal, today)
-        moved = ActivityEvent.objects.filter(
-            user=user, occurred_at__gte=since
-        ).filter(
-            Q(subject_type="goal", subject_id=goal.pk)
-            | Q(subject_type="milestone", data__goal_id=str(goal.pk))
-        ).count() + PlanningEvent.objects.filter(
-            user=user, task__goal=goal, created_at__gte=since, snapshot__to="done"
-        ).count()
+        moved = (
+            ActivityEvent.objects.filter(user=user, occurred_at__gte=since)
+            .filter(
+                Q(subject_type="goal", subject_id=goal.pk)
+                | Q(subject_type="milestone", data__goal_id=str(goal.pk))
+            )
+            .count()
+            + PlanningEvent.objects.filter(
+                user=user, task__goal=goal, created_at__gte=since, snapshot__to="done"
+            ).count()
+        )
         waiting = [
             d.depends_on.title
             for d in goal.dependencies.select_related("depends_on")
             if d.depends_on.status != "completed" and d.depends_on.archived_at is None
         ]
         last_review = (
-            goal.reviews.filter(archived_at__isnull=True).order_by("-period_end", "-created_at").first()
+            goal.reviews.filter(archived_at__isnull=True)
+            .order_by("-period_end", "-created_at")
+            .first()
         )
         goals.append(
             {
@@ -65,10 +72,15 @@ def direction(user, today):
             }
         )
     roadmaps = []
-    for roadmap in Roadmap.objects.filter(user=user, archived_at__isnull=True).exclude(status="completed"):
+    for roadmap in Roadmap.objects.filter(user=user, archived_at__isnull=True).exclude(
+        status="completed"
+    ):
         stats = roadmap.progress()
         recent = ActivityEvent.objects.filter(
-            user=user, subject_type="roadmap_item", data__roadmap_id=str(roadmap.pk), occurred_at__gte=since
+            user=user,
+            subject_type="roadmap_item",
+            data__roadmap_id=str(roadmap.pk),
+            occurred_at__gte=since,
         ).count()
         roadmaps.append(
             {
@@ -82,11 +94,15 @@ def direction(user, today):
             }
         )
     projects = []
-    for project in Project.objects.filter(user=user, archived_at__isnull=True).exclude(
-        status__in=("completed", "cancelled")
-    ).prefetch_related("tasks"):
+    for project in (
+        Project.objects.filter(user=user, archived_at__isnull=True)
+        .exclude(status__in=("completed", "cancelled"))
+        .prefetch_related("tasks")
+    ):
         tasks = [t for t in project.tasks.all() if t.archived_at is None]
-        done_recent = sum(1 for t in tasks if t.completed_at and t.completed_at >= since)
+        done_recent = sum(
+            1 for t in tasks if t.completed_at and t.completed_at >= since
+        )
         projects.append(
             {
                 "id": str(project.pk),
@@ -98,7 +114,9 @@ def direction(user, today):
                 "overdue": sum(
                     1
                     for t in tasks
-                    if t.due_date and t.due_date < today and t.status not in ("done", "cancelled")
+                    if t.due_date
+                    and t.due_date < today
+                    and t.status not in ("done", "cancelled")
                 ),
             }
         )
@@ -120,18 +138,31 @@ def direction(user, today):
     ).values_list("task_id", flat=True):
         counts[task_id] += 1
     titles = dict(
-        Task.objects.filter(user=user, pk__in=[k for k in counts if k]).values_list("pk", "title")
+        Task.objects.filter(user=user, pk__in=[k for k in counts if k]).values_list(
+            "pk", "title"
+        )
     )
     statuses = dict(
-        Task.objects.filter(user=user, pk__in=[k for k in counts if k]).values_list("pk", "status")
+        Task.objects.filter(user=user, pk__in=[k for k in counts if k]).values_list(
+            "pk", "status"
+        )
     )
     postponed = [
-        {"id": str(task_id), "title": titles[task_id], "times": times, "status": statuses[task_id]}
+        {
+            "id": str(task_id),
+            "title": titles[task_id],
+            "times": times,
+            "status": statuses[task_id],
+        }
         for task_id, times in counts.most_common(10)
         if task_id in titles and times >= 2
     ]
     for project in projects:
-        project["stalled"] = project["status"] == "active" and project["open"] > 0 and project["done_30d"] == 0
+        project["stalled"] = (
+            project["status"] == "active"
+            and project["open"] > 0
+            and project["done_30d"] == 0
+        )
     return {
         "goals": goals,
         "roadmaps": roadmaps,
@@ -153,7 +184,11 @@ def blockers(user, today):
         .values("id", "title")[:10]
     )
     waiting = [
-        {"id": str(dep.task_id), "title": dep.task.title, "waits_for": dep.blocked_by.title}
+        {
+            "id": str(dep.task_id),
+            "title": dep.task.title,
+            "waits_for": dep.blocked_by.title,
+        }
         for dep in TaskDependency.objects.filter(
             user=user,
             task__archived_at__isnull=True,
@@ -171,25 +206,42 @@ def blockers(user, today):
             "date": review.period_end,
         }
         for review in PeriodReview.objects.filter(
-            user=user, kind="goal", assessment__in=("off_track", "blocked"),
-            period_end__gte=since, archived_at__isnull=True,
-        ).select_related("goal").order_by("-period_end")[:10]
+            user=user,
+            kind="goal",
+            assessment__in=("off_track", "blocked"),
+            period_end__gte=since,
+            archived_at__isnull=True,
+        )
+        .select_related("goal")
+        .order_by("-period_end")[:10]
     ]
     difficulties = [
-        {"source": review.get_kind_display(), "date": review.period_end, "text": review.answers.get("challenged", "")}
+        {
+            "source": review.get_kind_display(),
+            "date": review.period_end,
+            "text": review.answers.get("challenged", ""),
+        }
         for review in PeriodReview.objects.filter(
             user=user, period_end__gte=since, archived_at__isnull=True
         ).order_by("-period_end")
         if (review.answers or {}).get("challenged")
     ][:8]
     difficulties += [
-        {"source": "Weekly review", "date": review.week_end_date, "text": review.lessons}
+        {
+            "source": "Weekly review",
+            "date": review.week_end_date,
+            "text": review.lessons,
+        }
         for review in WeeklyReview.objects.filter(
             user=user, week_start_date__gte=since, archived_at__isnull=True
-        ).exclude(lessons="").order_by("-week_start_date")[:4]
+        )
+        .exclude(lessons="")
+        .order_by("-week_start_date")[:4]
     ]
     return {
-        "blocked_tasks": [{"id": str(row["id"]), "title": row["title"]} for row in blocked],
+        "blocked_tasks": [
+            {"id": str(row["id"]), "title": row["title"]} for row in blocked
+        ],
         "waiting_tasks": waiting,
         "goals_off_track": off_track,
         "difficulties": difficulties,

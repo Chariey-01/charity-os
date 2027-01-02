@@ -115,3 +115,14 @@ class UserPreferences(models.Model):
 
     def __str__(self):
         return f"Preferences for {self.user_id}"
+
+
+class GoogleIdentity(models.Model):
+    """A Google subject can only belong to one existing CharityOS account."""
+
+    user = models.OneToOneField(User, on_delete=models.CASCADE, primary_key=True)
+    subject = models.CharField(max_length=255, unique=True)
+    linked_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Google identity for {self.user_id}"

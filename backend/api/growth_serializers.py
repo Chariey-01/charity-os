@@ -154,7 +154,10 @@ class MilestoneSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
     def get_overdue(self, obj):
         today = self.context.get("today")
         return bool(
-            today and obj.target_date and obj.status == "open" and obj.target_date < today
+            today
+            and obj.target_date
+            and obj.status == "open"
+            and obj.target_date < today
         )
 
     def validate(self, attrs):
@@ -162,13 +165,23 @@ class MilestoneSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
             for field in ("goal", "project", "challenge"):
                 if field in attrs and attrs[field] != getattr(self.instance, field):
                     raise serializers.ValidationError(
-                        {field: ["A milestone stays with its goal, project or challenge."]}
+                        {
+                            field: [
+                                "A milestone stays with its goal, project or challenge."
+                            ]
+                        }
                     )
         else:
-            parents = [f for f in ("goal", "project", "challenge") if attrs.get(f) is not None]
+            parents = [
+                f for f in ("goal", "project", "challenge") if attrs.get(f) is not None
+            ]
             if len(parents) != 1:
                 raise serializers.ValidationError(
-                    {"goal": ["A milestone belongs to exactly one goal, project or challenge."]}
+                    {
+                        "goal": [
+                            "A milestone belongs to exactly one goal, project or challenge."
+                        ]
+                    }
                 )
         return super().validate(attrs)
 

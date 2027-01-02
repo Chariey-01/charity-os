@@ -257,3 +257,8 @@ CHARITYOS_CALENDAR_PULL_MINUTES = int(
 CHARITYOS_PUBLIC_URL = os.environ.get(
     "CHARITYOS_PUBLIC_URL", "https://charityos.charity-jk.workers.dev"
 )
+
+# A separate OAuth client from Calendar. No calendar or offline permissions.
+GOOGLE_LOGIN_CLIENT_ID = os.environ.get("GOOGLE_LOGIN_CLIENT_ID", "")
+GOOGLE_LOGIN_CLIENT_SECRET = os.environ.get("GOOGLE_LOGIN_CLIENT_SECRET", "")
+GOOGLE_LOGIN_REDIRECT_URI = os.environ.get("GOOGLE_LOGIN_REDIRECT_URI", "")

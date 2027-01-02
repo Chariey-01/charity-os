@@ -1,3 +1,4 @@
+import { GoogleAccount } from "../account/GoogleAccount";
 import { FormEvent, useState } from "react";
 
 import { useApp } from "../../app/context";
@@ -538,6 +539,7 @@ export function AccountScreen() {
   return (
     <section className="screen" aria-labelledby="account-title">
       <ScreenHead eyebrow="Me · Account" title="Account and privacy" back={{ href: "#/me", label: "Me" }} />
+      <GoogleAccount link />
       <form className="panel form" onSubmit={submit} noValidate>
         <h2 className="panel-title">Change password</h2>
         <Field label="Current password" error={form.fields.current_password}>

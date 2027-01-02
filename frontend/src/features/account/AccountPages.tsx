@@ -151,6 +151,9 @@ export function PrivacyNotice() {
         sessions, reflections, evidence links, reminders and feedback. Sign-in attempts are logged with a masked email for security.
       </p>
       <p>
+        <b>Google sign-in.</b> If you link Google, we use your verified email to confirm the link and store your Google account identifier to recognise you on other devices. Calendar access is separate.
+      </p>
+      <p>
         <b>Who can see it.</b> Only you. Other beta users cannot see your records. If you invite an accountability partner, they see only what you choose
         to share, and you can pause or end sharing at any time. The beta admin can see your email, name, sign-up date and the feedback you send, but not
         your records. The admin has database access to operate the service and will not read your records except to fix a problem you report, with your
