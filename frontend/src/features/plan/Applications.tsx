@@ -5,6 +5,7 @@ import { Field, FormActions } from "../../components/forms";
 import { ErrorState, Loading, ScreenHead, Sheet } from "../../components/ui";
 import { patch, post } from "../../lib/api";
 import { useSubmit } from "../../lib/forms";
+import type { ApplicationSummary } from "../../lib/types";
 import { useResource } from "../../lib/useResource";
 
 const stages = ["Saved", "Researching", "Preparing", "Applied", "Assessment", "Interview", "Offer", "Rejected", "Withdrawn"];
@@ -17,10 +18,29 @@ const blank: Application = { company: "", title: "", link: "", status: "saved", 
 export function Applications() {
   const app = useApp();
   const { data, error, reload } = useResource<Application[]>("/applications");
+  const summary = useResource<ApplicationSummary>("/applications/summary");
   const [editing, setEditing] = useState<Application | null>(null);
+  const refresh = () => {
+    reload();
+    summary.reload();
+  };
   return <section className="screen">
     <ScreenHead eyebrow="Plan" title="Job applications" back={{ href: "#/plan", label: "Plan" }} />
     <button className="button" onClick={() => setEditing(blank)}>Add opportunity</button>
+    {summary.data && summary.data.total > 0 && (
+      <section className="panel" aria-label="Application statistics">
+        <p><b>{summary.data.total}</b> application{summary.data.total === 1 ? "" : "s"} recorded</p>
+        <p className="muted small">
+          {summary.data.submitted} submitted · {summary.data.interviewed} interviewed · {summary.data.offers} offer{summary.data.offers === 1 ? "" : "s"} · {summary.data.rejected} rejected
+        </p>
+        <p className="muted small">
+          Interview rate: {summary.data.interview_percent === null ? "no submitted applications yet" : `${summary.data.interview_percent}% of ${summary.data.interview_denominator} submitted`}
+        </p>
+        <p className="muted small">
+          Offer rate: {summary.data.offer_percent === null ? "no decided outcomes yet" : `${summary.data.offer_percent}% of ${summary.data.offer_denominator} offers and rejections`}
+        </p>
+      </section>
+    )}
     {error ? <ErrorState message={error} onRetry={reload} /> : !data ? <Loading label="Loading applications" /> :
       data.length === 0 ? <p className="hint">Save a role to track your next step.</p> :
       data.map(job => <article className="panel" key={job.id}>
@@ -38,7 +58,7 @@ export function Applications() {
           })}>Schedule {job.interview ? "interview" : "follow-up"}</button>
         </div>
       </article>)}
-    {editing && <ApplicationSheet job={editing} close={() => setEditing(null)} />}
+    {editing && <ApplicationSheet job={editing} close={() => { setEditing(null); refresh(); }} />}
   </section>;
 }
 

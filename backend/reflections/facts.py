@@ -34,10 +34,14 @@ def period_range(kind, anchor):
         first = 3 * ((anchor.month - 1) // 3) + 1
         start = date(anchor.year, first, 1)
         end_month = first + 2
-        end = date(anchor.year, end_month, calendar.monthrange(anchor.year, end_month)[1])
+        end = date(
+            anchor.year, end_month, calendar.monthrange(anchor.year, end_month)[1]
+        )
     elif kind == "half_year":
         start = date(anchor.year, 1 if anchor.month <= 6 else 7, 1)
-        end = date(anchor.year, 6, 30) if anchor.month <= 6 else date(anchor.year, 12, 31)
+        end = (
+            date(anchor.year, 6, 30) if anchor.month <= 6 else date(anchor.year, 12, 31)
+        )
     elif kind == "year":
         start, end = date(anchor.year, 1, 1), date(anchor.year, 12, 31)
     else:
@@ -75,17 +79,19 @@ def execution_facts(user, start, end, zone):
     from scheduling.models import ScheduleEntry
 
     lower, upper = local_bounds(start, end, zone)
-    events = PlanningEvent.objects.filter(user=user, created_at__gte=lower, created_at__lt=upper)
+    events = PlanningEvent.objects.filter(
+        user=user, created_at__gte=lower, created_at__lt=upper
+    )
     completed = [
         e.snapshot.get("title", "")
         for e in events.filter(
-            Q(event_type="completed") | Q(event_type="status_changed", snapshot__to="done")
+            Q(event_type="completed")
+            | Q(event_type="status_changed", snapshot__to="done")
         ).order_by("created_at")
     ]
     cancelled = events.filter(event_type="skipped").count()
     carried = Counter(
-        e.snapshot.get("title", "")
-        for e in events.filter(event_type="carried_over")
+        e.snapshot.get("title", "") for e in events.filter(event_type="carried_over")
     )
     pushed = Counter()
     for e in events.filter(event_type="due_changed"):
@@ -93,16 +99,20 @@ def execution_facts(user, start, end, zone):
         if before and after and after > before:
             pushed[e.snapshot.get("title", "")] += 1
     postponed = carried + pushed
-    created = Task.objects.filter(user=user, created_at__gte=lower, created_at__lt=upper)
+    created = Task.objects.filter(
+        user=user, created_at__gte=lower, created_at__lt=upper
+    )
     sessions = FocusSession.objects.filter(
         user=user, status="completed", started_at__gte=lower, started_at__lt=upper
     )
     focus_seconds = sum(s.duration_seconds or 0 for s in sessions)
-    logged_after = sessions.filter(corrections__reason__startswith="Logged afterwards").count()
+    logged_after = sessions.filter(
+        corrections__reason__startswith="Logged afterwards"
+    ).count()
     interrupted = sessions.filter(pauses__isnull=False).distinct().count()
-    entries = ScheduleEntry.objects.filter(user=user, local_date__range=(start, end)).exclude(
-        status__in=("cancelled", "rescheduled")
-    )
+    entries = ScheduleEntry.objects.filter(
+        user=user, local_date__range=(start, end)
+    ).exclude(status__in=("cancelled", "rescheduled"))
     planned_minutes = actual_minutes = 0
     done_entries = skipped_entries = 0
     for entry in entries:
@@ -112,7 +122,11 @@ def execution_facts(user, start, end, zone):
             actual_minutes += _minutes(entry.actual_duration_seconds)
         elif entry.status == "skipped":
             skipped_entries += 1
-    linked = set(entries.exclude(focus_session__isnull=True).values_list("focus_session_id", flat=True))
+    linked = set(
+        entries.exclude(focus_session__isnull=True).values_list(
+            "focus_session_id", flat=True
+        )
+    )
     # Focus time with no planned block behind it: unplanned work.
     unplanned_seconds = sum(
         s.duration_seconds or 0 for s in sessions if s.pk not in linked
@@ -128,7 +142,9 @@ def execution_facts(user, start, end, zone):
         "tasks_postponed": sum(postponed.values()),
         "postponed_titles": [title for title, _ in postponed.most_common(TITLES)],
         "repeatedly_postponed": [
-            {"title": title, "times": times} for title, times in postponed.most_common() if times >= 3
+            {"title": title, "times": times}
+            for title, times in postponed.most_common()
+            if times >= 3
         ][:TITLES],
         "focus_minutes": _minutes(focus_seconds),
         "focus_sessions": sessions.count(),
@@ -149,7 +165,9 @@ def direction_facts(user, start, end, zone):
     from records.models import Accomplishment, Evidence
 
     lower, upper = local_bounds(start, end, zone)
-    events = ActivityEvent.objects.filter(user=user, occurred_at__gte=lower, occurred_at__lt=upper)
+    events = ActivityEvent.objects.filter(
+        user=user, occurred_at__gte=lower, occurred_at__lt=upper
+    )
 
     def titles(subject, kind="completed"):
         return list(
@@ -168,12 +186,16 @@ def direction_facts(user, start, end, zone):
     )
     assessed = events.filter(kind="assessed")
     level_ups = sum(
-        1 for e in assessed if (e.data or {}).get("level", 0) > ((e.data or {}).get("previous") or 0)
+        1
+        for e in assessed
+        if (e.data or {}).get("level", 0) > ((e.data or {}).get("previous") or 0)
     )
     return {
         "goals_completed": len(goals),
         "goals_completed_titles": _titles(goals),
-        "goals_released": events.filter(subject_type="goal", kind="status_changed", data__to="released").count(),
+        "goals_released": events.filter(
+            subject_type="goal", kind="status_changed", data__to="released"
+        ).count(),
         "milestones_completed": len(milestones),
         "milestones_completed_titles": _titles(milestones),
         "visions_realised": _titles(titles("vision", "realised")),
@@ -189,7 +211,9 @@ def direction_facts(user, start, end, zone):
         "accomplishments": len(accomplishments),
         "accomplishment_titles": _titles(accomplishments),
         "goal_reviews_off_track": events.filter(
-            subject_type="goal", kind="reviewed", data__assessment__in=("off_track", "blocked")
+            subject_type="goal",
+            kind="reviewed",
+            data__assessment__in=("off_track", "blocked"),
         ).count(),
     }
 
@@ -205,7 +229,11 @@ def wellbeing_facts(user, start, end, zone, today):
     rows = []
     for habit in habits:
         row = habit_services.consistency(
-            habit, logs.get(habit.pk, {}), start, end, today=today,
+            habit,
+            logs.get(habit.pk, {}),
+            start,
+            end,
+            today=today,
             week_starts_on=getattr(user, "week_starts_on", 1) or 1,
         )
         if row["due"]:
@@ -214,7 +242,9 @@ def wellbeing_facts(user, start, end, zone, today):
         user=user, started_at__gte=lower, started_at__lt=upper, archived_at__isnull=True
     )
     exercise_minutes = sum(
-        _minutes((e.ended_at - e.started_at).total_seconds()) for e in exercise if e.ended_at
+        _minutes((e.ended_at - e.started_at).total_seconds())
+        for e in exercise
+        if e.ended_at
     )
     sleeps = list(
         SleepLog.objects.filter(
@@ -230,7 +260,9 @@ def wellbeing_facts(user, start, end, zone, today):
         "exercise_sessions": exercise.count(),
         "exercise_minutes": exercise_minutes,
         "sleep_nights_logged": len(sleep_hours),
-        "sleep_average_hours": round(sum(sleep_hours) / len(sleep_hours), 1) if sleep_hours else None,
+        "sleep_average_hours": round(sum(sleep_hours) / len(sleep_hours), 1)
+        if sleep_hours
+        else None,
         "reading_pages": sum(r.pages for r in reading),
         "reading_minutes": sum(r.minutes for r in reading),
         "books_finished": list(
@@ -277,20 +309,32 @@ def goal_facts(user, goal, start, end, today):
     lower, upper = local_bounds(start, end, zone)
     done = PlanningEvent.objects.filter(
         user=user, task__goal=goal, created_at__gte=lower, created_at__lt=upper
-    ).filter(Q(event_type="completed") | Q(event_type="status_changed", snapshot__to="done"))
+    ).filter(
+        Q(event_type="completed") | Q(event_type="status_changed", snapshot__to="done")
+    )
     return {
         "start": start.isoformat(),
         "end": end.isoformat(),
         "progress": goal_progress(goal, today),
         "checkins": [
-            {"date": c.local_date.isoformat(), "value": str(c.value) if c.value is not None else None, "note": c.note}
-            for c in goal.checkins.filter(local_date__range=(start, end)).order_by("local_date")
+            {
+                "date": c.local_date.isoformat(),
+                "value": str(c.value) if c.value is not None else None,
+                "note": c.note,
+            }
+            for c in goal.checkins.filter(local_date__range=(start, end)).order_by(
+                "local_date"
+            )
         ][:30],
         "milestones_completed": list(
-            goal.milestones.filter(completed_at__gte=lower, completed_at__lt=upper).values_list("title", flat=True)
+            goal.milestones.filter(
+                completed_at__gte=lower, completed_at__lt=upper
+            ).values_list("title", flat=True)
         ),
         "tasks_completed": [e.snapshot.get("title", "") for e in done][:TITLES],
-        "evidence_added": goal.evidence.filter(created_at__gte=lower, created_at__lt=upper).count()
+        "evidence_added": goal.evidence.filter(
+            created_at__gte=lower, created_at__lt=upper
+        ).count()
         + sum(
             m.evidence.filter(created_at__gte=lower, created_at__lt=upper).count()
             for m in goal.milestones.all()
@@ -312,7 +356,9 @@ def project_facts(user, project, start, end, today):
     tasks = project.tasks.filter(archived_at__isnull=True)
     done = PlanningEvent.objects.filter(
         user=user, task__project=project, created_at__gte=lower, created_at__lt=upper
-    ).filter(Q(event_type="completed") | Q(event_type="status_changed", snapshot__to="done"))
+    ).filter(
+        Q(event_type="completed") | Q(event_type="status_changed", snapshot__to="done")
+    )
     open_tasks = tasks.exclude(status__in=("done", "cancelled"))
     return {
         "start": start.isoformat(),
@@ -323,13 +369,18 @@ def project_facts(user, project, start, end, today):
         "tasks_overdue": open_tasks.filter(due_date__lt=today).count(),
         "tasks_blocked": open_tasks.filter(status="blocked").count(),
         "milestones_completed": list(
-            project.milestones.filter(completed_at__gte=lower, completed_at__lt=upper).values_list("title", flat=True)
+            project.milestones.filter(
+                completed_at__gte=lower, completed_at__lt=upper
+            ).values_list("title", flat=True)
         ),
         "focus_minutes": _minutes(
             sum(
                 FocusSession.objects.filter(
-                    user=user, task__project=project, status="completed",
-                    started_at__gte=lower, started_at__lt=upper,
+                    user=user,
+                    task__project=project,
+                    status="completed",
+                    started_at__gte=lower,
+                    started_at__lt=upper,
                 ).values_list("duration_seconds", flat=True)
             )
         ),
@@ -352,5 +403,7 @@ def challenge_facts(user, challenge, today):
         "checked_in": checkins.filter(done=True).count(),
         "missed": checkins.filter(done=False).count(),
         "milestones_done": challenge.milestones.filter(status="done").count(),
-        "milestones_total": challenge.milestones.filter(archived_at__isnull=True).count(),
+        "milestones_total": challenge.milestones.filter(
+            archived_at__isnull=True
+        ).count(),
     }

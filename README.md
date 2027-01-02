@@ -92,15 +92,17 @@ One web service serves everything from one HTTPS origin: Django (gunicorn) answe
 
 A second, $0 layout puts Cloudflare in front: a Worker (`cloudflare/`) serves the PWA and forwards `/api/`, `/admin/` and `/static/` to Django on another host (Vercel Hobby in the guide), with PostgreSQL on Neon. Django then runs with `CHARITYOS_FRONTEND=external` and answers only requests carrying `CHARITYOS_EDGE_PROXY_SECRET`. Running Django inside Cloudflare's Python Workers was tested and does not fit the Free plan's CPU limit; the measurements, account setup and commands are in the [Cloudflare deployment guide](docs/operations/cloudflare-deployment.md).
 
-Nothing is deployed yet. Deploying, the first account, Android installation, backups, rollback and incidents are in the [production runbook](docs/operations/production-runbook.md). Also read the [deployment plan](docs/operations/deployment-plan.md) (requirements, prerequisites and the go-live gate), the [reverse-proxy guide](docs/operations/reverse-proxy.md) and the [private PWA release checklist](docs/operations/private-pwa-release-checklist.md).
+**Live site (checked 2 January 2027):** [https://charityos-backend.vercel.app](https://charityos-backend.vercel.app). Health reports the database is reachable. The older documented Worker address `https://charityos.charity-jk.workers.dev` is not currently serving the app. Deploying, the first account, Android installation, backups, rollback and incidents are in the [production runbook](docs/operations/production-runbook.md) and [DEPLOYMENT.md](DEPLOYMENT.md). Also read the [deployment plan](docs/operations/deployment-plan.md), the [reverse-proxy guide](docs/operations/reverse-proxy.md) and the [private PWA release checklist](docs/operations/private-pwa-release-checklist.md).
 
 ## Reminders and installation
 
 Install from Chrome's menu (**Install app**) or the signed Android APK ([docs/android-app.md](docs/android-app.md)). Reminders are sent by the server through Web Push, so they arrive while CharityOS is closed; Android may delay them in battery saver and they are not alarms. Details: [docs/reminders-and-notifications.md](docs/reminders-and-notifications.md).
 
-## Current limits (28 Nov 2026)
+## Current limits (2 January 2027)
 
-- Not deployed yet; real-phone and real-Google checks are pending (see [the completion report](docs/reports/CHARITYOS-COMPLETION-ACCEPTANCE-MATRIX.md)).
+- The live origin works. The Cloudflare Worker address in older notes does not. Real-phone checks are still pending.
+- Google sign-in is enabled on the live deployment; completing consent with the owner's Google account was not done in this audit.
 - Two-way Google Calendar sync needs the owner's Google OAuth client; until then the read-only `.ics` link is offered.
 - Files are stored in PostgreSQL with a 4 MB per-file and 100 MB per-person limit (the free hosting has no object store).
 - No email delivery (reset links are shared by the beta admin), no payments, no AI coach, no wearables, no leaderboards and no composite productivity score, by design.
+- See [KNOWN_ISSUES.md](KNOWN_ISSUES.md), [QA_REPORT.md](QA_REPORT.md) and [APK_RELEASE.md](APK_RELEASE.md).

@@ -21,6 +21,7 @@ type Draft = {
   due_date: string;
   estimated_minutes: string;
   status: string;
+  notes: string;
   project: string;
   goal: string;
   milestone: string;
@@ -44,6 +45,7 @@ function draftOf(task: Partial<Task> | null): Draft {
     due_date: task?.due_date ?? "",
     estimated_minutes: task?.estimated_minutes ? String(task.estimated_minutes) : "",
     status: task?.status ?? "todo",
+    notes: task?.notes ?? "",
     project: task?.project ?? "",
     goal: task?.goal ?? "",
     milestone: task?.milestone ?? "",
@@ -150,6 +152,7 @@ function TaskForm({
     const body = {
       title: draft.title.trim(),
       description: draft.description,
+      notes: draft.notes,
       area: draft.area || null,
       roadmap_item: draft.roadmap_item || null,
       priority: draft.priority,
@@ -334,8 +337,12 @@ function TaskForm({
       {fields.milestone && <small className="form-error">{fields.milestone}</small>}
       <RoadmapItemPicker value={draft.roadmap_item} onChange={(value) => set("roadmap_item", value)} />
       <label className="field">
-        <span>Notes <small className="optional">optional</small></span>
+        <span>Description <small className="optional">optional</small></span>
         <textarea rows={3} value={draft.description} onChange={(event) => set("description", event.target.value)} />
+      </label>
+      <label className="field">
+        <span>Notes, blockers and lessons <small className="optional">optional</small></span>
+        <textarea rows={3} value={draft.notes} onChange={(event) => set("notes", event.target.value)} placeholder="What you actually did, what blocked you, what you learned." />
       </label>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="button-row">
@@ -656,6 +663,7 @@ function TaskActions({
         <p className="muted">{meta.join(" · ")}</p>
         {archived && <p className="hint">Archived. It stays in your history and can be restored.</p>}
         {task.description && <p className="task-notes">{task.description}</p>}
+        {task.notes && <p className="note"><b>Notes</b> {task.notes}</p>}
         {task.roadmap_item && <p className="hint">Linked to a roadmap item.</p>}
         <TaskLinks task={task} />
         {!archived && open && (
@@ -696,6 +704,7 @@ function TaskActions({
             )}
             <button type="button" className="button secondary" onClick={onEdit}>Edit</button>
           </div>
+          <TaskJournal task={task} />
 
           {open && (
             <>
@@ -796,5 +805,68 @@ function TaskActions({
         )}
       </div>
     </div>
+  );
+}
+
+function TaskJournal({ task }: { task: Task }) {
+  const app = useApp();
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (!open) {
+    return (
+      <button type="button" className="text-button" onClick={() => setOpen(true)}>
+        Write a journal note about this task
+      </button>
+    );
+  }
+  return (
+    <form
+      className="form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (!title.trim()) {
+          setError("Give the journal note a title.");
+          return;
+        }
+        setBusy(true);
+        setError("");
+        try {
+          await post("/journal", {
+            kind: "reflection",
+            title: title.trim(),
+            body,
+            local_date: app.today,
+            task: task.id,
+            goal: task.goal || null,
+            project: task.project || null,
+          }, { idempotencyKey: newId() });
+          app.toast("Added to My Journey", "success");
+          setOpen(false);
+          setTitle("");
+          setBody("");
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Could not save the journal note.");
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label className="field">
+        <span>Journal title</span>
+        <input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={180} />
+      </label>
+      <label className="field">
+        <span>What happened, what you learned</span>
+        <textarea rows={3} value={body} onChange={(event) => setBody(event.target.value)} />
+      </label>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="button-row">
+        <button type="button" className="button secondary" onClick={() => setOpen(false)}>Cancel</button>
+        <button className="button" disabled={busy || !app.online}>{busy ? "Saving…" : "Save journal note"}</button>
+      </div>
+    </form>
   );
 }

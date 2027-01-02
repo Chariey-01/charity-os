@@ -103,13 +103,17 @@ class VisionViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
         """A vision with its goals, intention journal and history."""
         vision = self.get_object()
         context = self.get_serializer_context()
-        goals = _goal_queryset(request.user).filter(vision=vision, archived_at__isnull=True)
+        goals = _goal_queryset(request.user).filter(
+            vision=vision, archived_at__isnull=True
+        )
         return Response(
             {
                 "vision": self.get_serializer(vision).data,
                 "goals": gs.GoalSerializer(goals, many=True, context=context).data,
                 "journal": gs.JournalEntrySerializer(
-                    vision.journal.filter(archived_at__isnull=True).order_by("-local_date", "-created_at")[:100],
+                    vision.journal.filter(archived_at__isnull=True).order_by(
+                        "-local_date", "-created_at"
+                    )[:100],
                     many=True,
                     context=context,
                 ).data,
@@ -160,7 +164,10 @@ class GoalViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
 
         with transaction.atomic():
             goal = serializer.save(user=self.request.user)
-            if goal.review_cadence != Goal.ReviewCadence.NONE and goal.next_review_date is None:
+            if (
+                goal.review_cadence != Goal.ReviewCadence.NONE
+                and goal.next_review_date is None
+            ):
                 goal.next_review_date = services.next_review_after(
                     local_today(self.request.user), goal.review_cadence
                 )
@@ -171,13 +178,21 @@ class GoalViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
         """Add ``{"depends_on": id}``, or remove it with ``"remove": true``."""
         goal = self.get_object()
         try:
-            other = Goal.objects.get(pk=request.data.get("depends_on"), user=request.user)
+            other = Goal.objects.get(
+                pk=request.data.get("depends_on"), user=request.user
+            )
         except (Goal.DoesNotExist, ValueError, DjangoValidationError) as exc:
-            raise serializers.ValidationError({"depends_on": ["Choose one of your own goals."]}) from exc
+            raise serializers.ValidationError(
+                {"depends_on": ["Choose one of your own goals."]}
+            ) from exc
         if request.data.get("remove") is True:
-            GoalDependency.objects.filter(user=request.user, goal=goal, depends_on=other).delete()
+            GoalDependency.objects.filter(
+                user=request.user, goal=goal, depends_on=other
+            ).delete()
             return Response(status=204)
-        dependency = services.add_goal_dependency(user=request.user, goal=goal, depends_on=other)
+        dependency = services.add_goal_dependency(
+            user=request.user, goal=goal, depends_on=other
+        )
         return Response({"id": str(dependency.pk)}, status=201)
 
     def get_queryset(self):
@@ -229,7 +244,9 @@ class GoalViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
     def carry_forward(self, request, pk=None):
         target = _date(request.data.get("target_date"), "target_date")
         if target is None:
-            raise serializers.ValidationError({"target_date": ["Choose a new target date."]})
+            raise serializers.ValidationError(
+                {"target_date": ["Choose a new target date."]}
+            )
         goal = services.carry_forward_goal(
             user=request.user,
             goal=self.get_object(),
@@ -289,11 +306,19 @@ class GoalViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                     context=context,
                 ).data,
                 "depends_on": [
-                    {"id": str(d.depends_on_id), "title": d.depends_on.title, "status": d.depends_on.status}
+                    {
+                        "id": str(d.depends_on_id),
+                        "title": d.depends_on.title,
+                        "status": d.depends_on.status,
+                    }
                     for d in goal.dependencies.select_related("depends_on")
                 ],
                 "dependents": [
-                    {"id": str(d.goal_id), "title": d.goal.title, "status": d.goal.status}
+                    {
+                        "id": str(d.goal_id),
+                        "title": d.goal.title,
+                        "status": d.goal.status,
+                    }
                     for d in goal.dependents.select_related("goal")
                 ],
                 "reviews": [
@@ -307,7 +332,9 @@ class GoalViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                         "change_next": (r.answers or {}).get("change_next", ""),
                         "created_at": r.created_at,
                     }
-                    for r in goal.reviews.filter(archived_at__isnull=True).order_by("-period_end", "-created_at")[:30]
+                    for r in goal.reviews.filter(archived_at__isnull=True).order_by(
+                        "-period_end", "-created_at"
+                    )[:30]
                 ],
             }
         )
@@ -341,7 +368,9 @@ class MilestoneViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
             status=str(request.data.get("status", "")),
             note=str(request.data.get("note", "")),
         )
-        return Response(self.get_serializer(self.get_queryset().get(pk=milestone.pk)).data)
+        return Response(
+            self.get_serializer(self.get_queryset().get(pk=milestone.pk)).data
+        )
 
 
 class ProjectViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
@@ -368,14 +397,18 @@ class ProjectViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
             status=str(request.data.get("status", "")),
             note=str(request.data.get("note", "")),
         )
-        return Response(self.get_serializer(self.get_queryset().get(pk=project.pk)).data)
+        return Response(
+            self.get_serializer(self.get_queryset().get(pk=project.pk)).data
+        )
 
     @action(detail=True, methods=["get"])
     def overview(self, request, pk=None):
         project = self.get_object()
         context = self.get_serializer_context()
         include_archived = request.query_params.get("archived") == "include"
-        tasks = project.tasks.select_related("area").order_by("-priority", "due_date", "created_at")
+        tasks = project.tasks.select_related("area").order_by(
+            "-priority", "due_date", "created_at"
+        )
         if not include_archived:
             tasks = tasks.filter(archived_at__isnull=True)
         task_events = (
@@ -391,7 +424,11 @@ class ProjectViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                 "id": str(event.pk),
                 "kind": event.event_type,
                 "title": (event.snapshot or {}).get("title", ""),
-                "detail": {k: v for k, v in (event.snapshot or {}).items() if k in ("from", "to")},
+                "detail": {
+                    k: v
+                    for k, v in (event.snapshot or {}).items()
+                    if k in ("from", "to")
+                },
                 "occurred_at": event.created_at.isoformat(),
                 "source": "task",
             }
@@ -401,7 +438,9 @@ class ProjectViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                 "id": str(event.pk),
                 "kind": event.kind,
                 "title": event.title,
-                "detail": {k: v for k, v in event.data.items() if k in ("from", "to", "note")},
+                "detail": {
+                    k: v for k, v in event.data.items() if k in ("from", "to", "note")
+                },
                 "occurred_at": event.occurred_at.isoformat(),
                 "source": "project",
             }
@@ -428,7 +467,9 @@ class ProjectViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                     context=context,
                 ).data,
                 "decisions": gs.JournalEntrySerializer(
-                    project.journal.filter(archived_at__isnull=True).order_by("-local_date", "-created_at")[:50],
+                    project.journal.filter(archived_at__isnull=True).order_by(
+                        "-local_date", "-created_at"
+                    )[:50],
                     many=True,
                     context=context,
                 ).data,
@@ -443,13 +484,17 @@ class ProjectViewSet(TodayContextMixin, ArchivableMixin, OwnedViewSet):
                         "change_next": (r.answers or {}).get("change_next", ""),
                         "created_at": r.created_at,
                     }
-                    for r in project.reviews.filter(archived_at__isnull=True).order_by("-period_end")[:30]
+                    for r in project.reviews.filter(archived_at__isnull=True).order_by(
+                        "-period_end"
+                    )[:30]
                 ],
                 "time": {
                     "focus_minutes": round(
                         sum(
                             FocusSession.objects.filter(
-                                user=request.user, task__project=project, status="completed"
+                                user=request.user,
+                                task__project=project,
+                                status="completed",
                             ).values_list("duration_seconds", flat=True)
                         )
                         / 60
@@ -464,11 +509,13 @@ class JournalViewSet(ArchivableMixin, OwnedViewSet):
     serializer_class = gs.JournalEntrySerializer
 
     def get_queryset(self):
-        queryset = self.queryset.filter(user=self.request.user).order_by(
-            "-local_date", "-created_at"
+        queryset = (
+            self.queryset.filter(user=self.request.user)
+            .select_related("vision", "goal", "project", "task")
+            .order_by("-local_date", "-created_at")
         )
         params = self.request.query_params
-        for field in ("vision", "goal", "project"):
+        for field in ("vision", "goal", "project", "task"):
             if params.get(field):
                 queryset = queryset.filter(**{f"{field}_id": params[field]})
         if params.get("kind"):
@@ -504,7 +551,9 @@ def journey_view(request):
     try:
         year = int(raw) if raw else local_today(request.user).year
     except ValueError as exc:
-        raise serializers.ValidationError({"year": ["Use a year such as 2026."]}) from exc
+        raise serializers.ValidationError(
+            {"year": ["Use a year such as 2026."]}
+        ) from exc
     if not 1900 <= year <= 2200:
         raise serializers.ValidationError({"year": ["Use a year such as 2026."]})
     return Response(journey(request.user, year))
@@ -521,13 +570,18 @@ def year_end_view(request):
     try:
         year = int(raw) if raw else local_today(request.user).year
     except ValueError as exc:
-        raise serializers.ValidationError({"year": ["Use a year such as 2026."]}) from exc
+        raise serializers.ValidationError(
+            {"year": ["Use a year such as 2026."]}
+        ) from exc
     goals = year_end_candidates(request.user, year).prefetch_related(
         "milestones", "tasks", "checkins"
     )
     context = {"request": request, "today": local_today(request.user)}
     return Response(
-        {"year": year, "goals": gs.GoalSerializer(goals, many=True, context=context).data}
+        {
+            "year": year,
+            "goals": gs.GoalSerializer(goals, many=True, context=context).data,
+        }
     )
 
 
@@ -540,7 +594,9 @@ def roadmap_templates(request):
 def roadmap_from_template(request):
     key = str(request.data.get("template", ""))
     if key not in TEMPLATES:
-        raise serializers.ValidationError({"template": ["Choose one of the templates."]})
+        raise serializers.ValidationError(
+            {"template": ["Choose one of the templates."]}
+        )
 
     def owned(model, field):
         value = request.data.get(field)
@@ -549,7 +605,9 @@ def roadmap_from_template(request):
         try:
             return model.objects.get(pk=value, user=request.user)
         except (model.DoesNotExist, ValueError, DjangoValidationError) as exc:
-            raise serializers.ValidationError({field: ["Choose one of your own."]}) from exc
+            raise serializers.ValidationError(
+                {field: ["Choose one of your own."]}
+            ) from exc
 
     roadmap = create_from_template(
         user=request.user,
@@ -559,7 +617,9 @@ def roadmap_from_template(request):
         goal=owned(Goal, "goal"),
     )
     return Response(
-        s.RoadmapSerializer(Roadmap.objects.get(pk=roadmap.pk), context={"request": request}).data,
+        s.RoadmapSerializer(
+            Roadmap.objects.get(pk=roadmap.pk), context={"request": request}
+        ).data,
         status=201,
     )
 
@@ -573,7 +633,6 @@ GROWTH_ROUTES = (
 )
 
 
-
 class ApplicationSerializer(s.OwnedModelSerializer):
     class Meta:
         model = JobApplication
@@ -585,6 +644,50 @@ class ApplicationSerializer(s.OwnedModelSerializer):
         return value
 
 
+# Submitted means the application left the private preparation stages.
+APPLICATION_SUBMITTED = frozenset(
+    {"applied", "assessment", "interview", "offer", "rejected"}
+)
+APPLICATION_INTERVIEWED = frozenset({"interview", "offer"})
+
+
+def application_summary(user):
+    """Counts from job-application records. Empty lists yield no percentages."""
+    rows = list(
+        JobApplication.objects.filter(user=user).values_list("status", "interview")
+    )
+    by_status = {stage: 0 for stage, _label in JobApplication.Stage.choices}
+    interviewed = 0
+    submitted = 0
+    for status, interview_on in rows:
+        by_status[status] = by_status.get(status, 0) + 1
+        if status in APPLICATION_SUBMITTED or interview_on is not None:
+            submitted += 1
+        if status in APPLICATION_INTERVIEWED or interview_on is not None:
+            interviewed += 1
+    offers = by_status.get("offer", 0)
+    rejected = by_status.get("rejected", 0)
+    decided = offers + rejected
+    total = len(rows)
+    return {
+        "total": total,
+        "by_status": by_status,
+        "submitted": submitted,
+        "interviewed": interviewed,
+        "offers": offers,
+        "rejected": rejected,
+        "withdrawn": by_status.get("withdrawn", 0),
+        # Interviewed / submitted. None when nothing has been submitted yet.
+        "interview_percent": round(100 * interviewed / submitted)
+        if submitted
+        else None,
+        # Offers / (offers + rejected). None until at least one decision exists.
+        "offer_percent": round(100 * offers / decided) if decided else None,
+        "interview_denominator": submitted,
+        "offer_denominator": decided,
+    }
+
+
 class ApplicationViewSet(OwnedViewSet):
     queryset = JobApplication.objects.all()
     serializer_class = ApplicationSerializer
@@ -592,3 +695,7 @@ class ApplicationViewSet(OwnedViewSet):
 
     def get_queryset(self):
         return super().get_queryset().order_by("-updated_at")
+
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        return Response(application_summary(request.user))

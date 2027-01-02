@@ -67,9 +67,13 @@ def sign_up(*, code, email, password, display_name="", timezone_name="UTC"):
         .first()
     )
     if invite is None or invite_status(invite) != "open":
-        raise ValidationError({"invite_code": "This invite code is not valid or has been used."})
+        raise ValidationError(
+            {"invite_code": "This invite code is not valid or has been used."}
+        )
     if invite.email and invite.email != email:
-        raise ValidationError({"invite_code": "This invite is for a different email address."})
+        raise ValidationError(
+            {"invite_code": "This invite is for a different email address."}
+        )
     if not email or "@" not in email:
         raise ValidationError({"email": "Enter your email address."})
     try:
@@ -79,14 +83,18 @@ def sign_up(*, code, email, password, display_name="", timezone_name="UTC"):
     candidate = User(email=email, display_name=display_name[:100])
     password_validation.validate_password(password, candidate)
     if User.objects.filter(email__iexact=email).exists():
-        raise ValidationError({"email": "An account with this email already exists. Sign in instead."})
+        raise ValidationError(
+            {"email": "An account with this email already exists. Sign in instead."}
+        )
     try:
         with transaction.atomic():
             user = User.objects.create_user(
                 email, password, display_name=display_name[:100], timezone=timezone_name
             )
     except IntegrityError as exc:
-        raise ValidationError({"email": "An account with this email already exists."}) from exc
+        raise ValidationError(
+            {"email": "An account with this email already exists."}
+        ) from exc
     ensure_default_categories(user)
     UserPreferences.objects.get_or_create(user=user)
     invite.uses += 1
@@ -104,11 +112,15 @@ def reset_link_parts(user):
 def reset_password(*, uid, token, password):
     User = get_user_model()
     try:
-        user = User.objects.get(pk=force_str(urlsafe_base64_decode(uid)), is_active=True)
+        user = User.objects.get(
+            pk=force_str(urlsafe_base64_decode(uid)), is_active=True
+        )
     except (User.DoesNotExist, ValueError, TypeError, OverflowError, ValidationError):
         user = None
     if user is None or not default_token_generator.check_token(user, token):
-        raise ValidationError({"token": "This reset link is not valid or has expired. Ask for a new one."})
+        raise ValidationError(
+            {"token": "This reset link is not valid or has expired. Ask for a new one."}
+        )
     password_validation.validate_password(password, user)
     user.set_password(password)
     user.save(update_fields=("password",))
@@ -169,9 +181,11 @@ def partner_view(partnership, now=None):
     if partnership.share_summary:
         week_start = today - timedelta(days=today.weekday())
         start = datetime.combine(week_start, time.min, tzinfo=zone)
-        done = PlanningEvent.objects.filter(user=owner, created_at__gte=start).filter(
-            event_type__in=("completed", "status_changed"), snapshot__to="done"
-        ).count()
+        done = (
+            PlanningEvent.objects.filter(user=owner, created_at__gte=start)
+            .filter(event_type__in=("completed", "status_changed"), snapshot__to="done")
+            .count()
+        )
         seconds = sum(
             FocusSession.objects.filter(
                 user=owner, status="completed", started_at__gte=start
@@ -182,18 +196,32 @@ def partner_view(partnership, now=None):
             "tasks_completed": done,
             "focus_minutes": (seconds or 0) // 60,
             "milestones_completed": ActivityEvent.objects.filter(
-                user=owner, subject_type="milestone", kind="completed", occurred_at__gte=start
+                user=owner,
+                subject_type="milestone",
+                kind="completed",
+                occurred_at__gte=start,
             ).count(),
         }
     if partnership.share_achievements:
         events = ActivityEvent.objects.filter(
             user=owner,
             kind__in=("completed", "realised"),
-            subject_type__in=("goal", "milestone", "project", "roadmap_item", "roadmap", "challenge"),
+            subject_type__in=(
+                "goal",
+                "milestone",
+                "project",
+                "roadmap_item",
+                "roadmap",
+                "challenge",
+            ),
             occurred_at__gte=now - timedelta(days=ACHIEVEMENT_DAYS),
         ).order_by("-occurred_at")[:30]
         view["achievements"] = [
-            {"kind": e.subject_type, "title": e.title, "date": e.occurred_at.astimezone(zone).date()}
+            {
+                "kind": e.subject_type,
+                "title": e.title,
+                "date": e.occurred_at.astimezone(zone).date(),
+            }
             for e in events
         ]
     view["weekly_reviews"] = [
@@ -203,7 +231,12 @@ def partner_view(partnership, now=None):
         )[:8]
     ]
     view["cheers"] = [
-        {"kind": c.kind, "message": c.message, "about": c.about, "created_at": c.created_at}
+        {
+            "kind": c.kind,
+            "message": c.message,
+            "about": c.about,
+            "created_at": c.created_at,
+        }
         for c in partnership.cheers.order_by("-created_at")[:20]
     ]
     return view

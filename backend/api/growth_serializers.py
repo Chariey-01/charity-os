@@ -154,7 +154,10 @@ class MilestoneSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
     def get_overdue(self, obj):
         today = self.context.get("today")
         return bool(
-            today and obj.target_date and obj.status == "open" and obj.target_date < today
+            today
+            and obj.target_date
+            and obj.status == "open"
+            and obj.target_date < today
         )
 
     def validate(self, attrs):
@@ -162,13 +165,23 @@ class MilestoneSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
             for field in ("goal", "project", "challenge"):
                 if field in attrs and attrs[field] != getattr(self.instance, field):
                     raise serializers.ValidationError(
-                        {field: ["A milestone stays with its goal, project or challenge."]}
+                        {
+                            field: [
+                                "A milestone stays with its goal, project or challenge."
+                            ]
+                        }
                     )
         else:
-            parents = [f for f in ("goal", "project", "challenge") if attrs.get(f) is not None]
+            parents = [
+                f for f in ("goal", "project", "challenge") if attrs.get(f) is not None
+            ]
             if len(parents) != 1:
                 raise serializers.ValidationError(
-                    {"goal": ["A milestone belongs to exactly one goal, project or challenge."]}
+                    {
+                        "goal": [
+                            "A milestone belongs to exactly one goal, project or challenge."
+                        ]
+                    }
                 )
         return super().validate(attrs)
 
@@ -229,14 +242,33 @@ class ProjectSerializer(StatusReadOnlyMixin, OwnedModelSerializer):
 
 class JournalEntrySerializer(OwnedModelSerializer):
     vision_title = serializers.SerializerMethodField()
+    goal_title = serializers.SerializerMethodField()
+    project_name = serializers.SerializerMethodField()
+    task_title = serializers.SerializerMethodField()
 
     def get_vision_title(self, obj):
         return obj.vision.title if obj.vision_id else None
 
+    def get_goal_title(self, obj):
+        return obj.goal.title if obj.goal_id else None
+
+    def get_project_name(self, obj):
+        return obj.project.name if obj.project_id else None
+
+    def get_task_title(self, obj):
+        return obj.task.title if obj.task_id else None
+
     class Meta:
         model = JournalEntry
         fields = "__all__"
-        read_only_fields = ("user", "revisions")
+        read_only_fields = (
+            "user",
+            "revisions",
+            "vision_title",
+            "goal_title",
+            "project_name",
+            "task_title",
+        )
 
 
 class ActivityEventSerializer(serializers.ModelSerializer):

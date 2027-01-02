@@ -81,7 +81,9 @@ class Partnership(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     owner = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="partnerships_shared"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="partnerships_shared",
     )
     partner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -91,7 +93,9 @@ class Partnership(models.Model):
         related_name="partnerships_received",
     )
     invited_email = models.EmailField()
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.PENDING
+    )
     paused = models.BooleanField(default=False)
     share_summary = models.BooleanField(default=True)
     share_achievements = models.BooleanField(default=False)
@@ -169,7 +173,9 @@ class GroupChallenge(models.Model):
     end_date = models.DateField()
     # How many days a week count as keeping up (7 = every day).
     days_per_week = models.PositiveSmallIntegerField(default=7)
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    status = models.CharField(
+        max_length=10, choices=Status.choices, default=Status.ACTIVE
+    )
     # Hash of the current join code; empty when joining by link is off.
     join_code_hash = models.CharField(max_length=64, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -204,7 +210,9 @@ class GroupMember(models.Model):
         LEFT = "left", "Left"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    group = models.ForeignKey(GroupChallenge, on_delete=models.CASCADE, related_name="members")
+    group = models.ForeignKey(
+        GroupChallenge, on_delete=models.CASCADE, related_name="members"
+    )
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -221,7 +229,9 @@ class GroupMember(models.Model):
         related_name="+",
     )
     role = models.CharField(max_length=9, choices=Role.choices, default=Role.MEMBER)
-    status = models.CharField(max_length=8, choices=Status.choices, default=Status.INVITED)
+    status = models.CharField(
+        max_length=8, choices=Status.choices, default=Status.INVITED
+    )
     joined_at = models.DateTimeField(null=True, blank=True)
     left_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -238,7 +248,9 @@ class GroupMember(models.Model):
                 name="community_group_member_identified",
             ),
             models.CheckConstraint(
-                condition=models.Q(status__in=("invited", "active", "declined", "left")),
+                condition=models.Q(
+                    status__in=("invited", "active", "declined", "left")
+                ),
                 name="community_group_member_status_valid",
             ),
         ]
@@ -248,9 +260,13 @@ class GroupCheckIn(models.Model):
     """A member showed up on a day; the note is posted to the group."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    group = models.ForeignKey(GroupChallenge, on_delete=models.CASCADE, related_name="checkins")
+    group = models.ForeignKey(
+        GroupChallenge, on_delete=models.CASCADE, related_name="checkins"
+    )
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="group_checkins"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="group_checkins",
     )
     local_date = models.DateField()
     note = models.CharField(max_length=500, blank=True, default="")
@@ -292,7 +308,11 @@ class Post(models.Model):
     kind = models.CharField(max_length=11, choices=Kind.choices, default=Kind.UPDATE)
     audience = models.CharField(max_length=8, choices=Audience.choices)
     group = models.ForeignKey(
-        GroupChallenge, null=True, blank=True, on_delete=models.CASCADE, related_name="posts"
+        GroupChallenge,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="posts",
     )
     title = models.CharField(max_length=200)
     body = models.TextField(blank=True, default="")
@@ -310,7 +330,11 @@ class Post(models.Model):
                 name="community_post_audience_matches_group",
             ),
         ]
-        indexes = [models.Index(fields=("author", "-created_at"), name="community_post_author_idx")]
+        indexes = [
+            models.Index(
+                fields=("author", "-created_at"), name="community_post_author_idx"
+            )
+        ]
 
 
 class Comment(models.Model):
@@ -327,12 +351,16 @@ class Comment(models.Model):
 class Kudos(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     post = models.ForeignKey(Post, on_delete=models.CASCADE, related_name="kudos")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=("post", "user"), name="community_kudos_once")
+            models.UniqueConstraint(
+                fields=("post", "user"), name="community_kudos_once"
+            )
         ]
 
 
@@ -370,4 +398,8 @@ class Notification(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        indexes = [models.Index(fields=("user", "-created_at"), name="community_notif_user_idx")]
+        indexes = [
+            models.Index(
+                fields=("user", "-created_at"), name="community_notif_user_idx"
+            )
+        ]
