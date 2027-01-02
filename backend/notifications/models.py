@@ -26,7 +26,9 @@ from django.db import models
 class PushSubscription(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="push_subscriptions"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="push_subscriptions",
     )
     endpoint = models.URLField(max_length=1000, unique=True)
     p256dh = models.CharField(max_length=200)
@@ -90,7 +92,9 @@ class Reminder(models.Model):
             ),
         ]
         indexes = [
-            models.Index(fields=("enabled", "next_fire_at"), name="notif_reminder_due_idx")
+            models.Index(
+                fields=("enabled", "next_fire_at"), name="notif_reminder_due_idx"
+            )
         ]
 
 
@@ -103,12 +107,18 @@ class ReminderDelivery(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="reminder_deliveries"
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="reminder_deliveries",
     )
     # "reminder:<id>:<fire time>", "entry:<id>:<start>", "plan:<date>", ...
     key = models.CharField(max_length=200)
     reminder = models.ForeignKey(
-        Reminder, null=True, blank=True, on_delete=models.RESTRICT, related_name="deliveries"
+        Reminder,
+        null=True,
+        blank=True,
+        on_delete=models.RESTRICT,
+        related_name="deliveries",
     )
     title = models.CharField(max_length=120)
     link = models.CharField(max_length=200, blank=True, default="")
@@ -119,7 +129,9 @@ class ReminderDelivery(models.Model):
 
     class Meta:
         constraints = [
-            models.UniqueConstraint(fields=("user", "key"), name="notifications_delivery_once")
+            models.UniqueConstraint(
+                fields=("user", "key"), name="notifications_delivery_once"
+            )
         ]
 
 

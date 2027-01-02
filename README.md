@@ -94,13 +94,19 @@ A second, $0 layout puts Cloudflare in front: a Worker (`cloudflare/`) serves th
 
 Nothing is deployed yet. Deploying, the first account, Android installation, backups, rollback and incidents are in the [production runbook](docs/operations/production-runbook.md). Also read the [deployment plan](docs/operations/deployment-plan.md) (requirements, prerequisites and the go-live gate), the [reverse-proxy guide](docs/operations/reverse-proxy.md) and the [private PWA release checklist](docs/operations/private-pwa-release-checklist.md).
 
+GitHub Actions CI is configured in `.github/workflows/ci.yml` with `permissions: contents: read`. As of 1 Jan 2027 the jobs never start: GitHub reports that the account is locked due to a billing issue, so failed checks are not evidence of test failures. Local results on this maintenance branch are the source of truth until billing is restored.
+
 ## Reminders and installation
 
 Install from Chrome's menu (**Install app**) or the signed Android APK ([docs/android-app.md](docs/android-app.md)). Reminders are sent by the server through Web Push, so they arrive while CharityOS is closed; Android may delay them in battery saver and they are not alarms. Details: [docs/reminders-and-notifications.md](docs/reminders-and-notifications.md).
 
-## Current limits (28 Nov 2026)
+## Current limits (1 Jan 2027)
 
-- Not deployed yet; real-phone and real-Google checks are pending (see [the completion report](docs/reports/CHARITYOS-COMPLETION-ACCEPTANCE-MATRIX.md)).
-- Two-way Google Calendar sync needs the owner's Google OAuth client; until then the read-only `.ics` link is offered.
+- Not deployed yet; real-phone, real-Google Calendar and production HTTPS checks are pending (see [the completion report](docs/reports/CHARITYOS-COMPLETION-ACCEPTANCE-MATRIX.md)).
+- GitHub Actions cannot run while the account billing lock remains. Local `ruff`, pytest, frontend lint/typecheck/test/build are the verification path.
+- User records live in PostgreSQL. The PWA keeps only an offline write outbox in `localStorage` and retries those JSON writes with the original `Idempotency-Key`. File uploads, focus-timer mutations and schedule conflict checks still need a connection. Simultaneous edits of the same field are last-write-wins except where the API already requires `expected_version`.
+- Session cookies last 14 days and survive a browser restart. There is no JWT refresh-token pair; CSRF tokens refresh automatically once after a `csrf_failed` response.
+- Two-way Google Calendar sync needs the owner's Google OAuth client; until then the read-only `.ics` link is offered. Google sign-in is not on `main`; it is proposed in open PR #15 and is not merged.
 - Files are stored in PostgreSQL with a 4 MB per-file and 100 MB per-person limit (the free hosting has no object store).
 - No email delivery (reset links are shared by the beta admin), no payments, no AI coach, no wearables, no leaderboards and no composite productivity score, by design.
+- Remaining frontend audit findings are in Vitest/Tinypool (dev-only) and need a Vitest 5 upgrade.

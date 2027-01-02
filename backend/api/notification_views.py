@@ -66,7 +66,9 @@ def push_config(request):
 class SubscriptionInput(serializers.Serializer):
     endpoint = serializers.URLField(max_length=1000)
     keys = serializers.DictField(child=serializers.CharField(max_length=200))
-    device_label = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    device_label = serializers.CharField(
+        max_length=120, required=False, allow_blank=True
+    )
 
     def validate_endpoint(self, value):
         if not allowed_push_endpoint(value):
@@ -75,7 +77,9 @@ class SubscriptionInput(serializers.Serializer):
 
     def validate_keys(self, value):
         if not value.get("p256dh") or not value.get("auth"):
-            raise serializers.ValidationError("Send the subscription's p256dh and auth keys.")
+            raise serializers.ValidationError(
+                "Send the subscription's p256dh and auth keys."
+            )
         return value
 
 
@@ -124,7 +128,9 @@ def push_unsubscribe(request):
     elif device_id:
         devices = devices.filter(pk=device_id)
     else:
-        raise serializers.ValidationError({"endpoint": ["Send the endpoint or id to remove."]})
+        raise serializers.ValidationError(
+            {"endpoint": ["Send the endpoint or id to remove."]}
+        )
     # A subscription is a device address, not history: removing it is safe.
     removed, _ = devices.delete()
     return Response({"removed": removed})
@@ -153,7 +159,10 @@ def push_test(request):
         now=now,
     )
     return Response(
-        {"status": delivery.status if delivery else "duplicate", "devices": delivery.devices if delivery else 0}
+        {
+            "status": delivery.status if delivery else "duplicate",
+            "devices": delivery.devices if delivery else 0,
+        }
     )
 
 
@@ -168,7 +177,15 @@ def push_snooze(request):
         minutes = 10
     reminder = snooze(str(request.data.get("token", "")), minutes=minutes)
     if reminder is None:
-        return Response({"error": {"code": "invalid_token", "message": "This reminder can no longer be snoozed."}}, status=400)
+        return Response(
+            {
+                "error": {
+                    "code": "invalid_token",
+                    "message": "This reminder can no longer be snoozed.",
+                }
+            },
+            status=400,
+        )
     return Response({"snoozed_until": reminder.next_fire_at})
 
 
@@ -181,7 +198,9 @@ def dispatch_view(request):
     expected = settings.CHARITYOS_CRON_SECRET
     given = request.headers.get("X-CharityOS-Cron-Secret", "")
     if not expected or len(expected) < 32 or not hmac.compare_digest(given, expected):
-        return Response({"error": {"code": "forbidden", "message": "Forbidden."}}, status=403)
+        return Response(
+            {"error": {"code": "forbidden", "message": "Forbidden."}}, status=403
+        )
     from calendarsync import sync as calendar_sync
 
     sent = dispatch()
@@ -201,8 +220,12 @@ class ReminderSerializer(OwnedModelSerializer):
         extra_kwargs = {"timezone_name": {"required": False}}
 
     def validate_weekdays(self, value):
-        if not isinstance(value, list) or any(not isinstance(day, int) or not 1 <= day <= 7 for day in value):
-            raise serializers.ValidationError("Use ISO weekdays 1 (Monday) to 7 (Sunday).")
+        if not isinstance(value, list) or any(
+            not isinstance(day, int) or not 1 <= day <= 7 for day in value
+        ):
+            raise serializers.ValidationError(
+                "Use ISO weekdays 1 (Monday) to 7 (Sunday)."
+            )
         return sorted(set(value))
 
     def validate_link(self, value):
@@ -229,7 +252,9 @@ class ReminderSerializer(OwnedModelSerializer):
         if repeat == Reminder.Repeat.ONCE and not merged("local_date"):
             raise serializers.ValidationError({"local_date": ["Choose the day."]})
         if repeat == Reminder.Repeat.WEEKLY and not merged("weekdays"):
-            raise serializers.ValidationError({"weekdays": ["Choose at least one day."]})
+            raise serializers.ValidationError(
+                {"weekdays": ["Choose at least one day."]}
+            )
         return super().validate(attrs)
 
 
@@ -238,7 +263,9 @@ class ReminderViewSet(ArchivableMixin, OwnedViewSet):
     serializer_class = ReminderSerializer
 
     def get_queryset(self):
-        return self.queryset.filter(user=self.request.user).order_by("enabled", "next_fire_at", "local_time")
+        return self.queryset.filter(user=self.request.user).order_by(
+            "enabled", "next_fire_at", "local_time"
+        )
 
     def perform_create(self, serializer):
         with transaction.atomic():
@@ -262,7 +289,9 @@ class ReminderViewSet(ArchivableMixin, OwnedViewSet):
 
     @action(detail=False, methods=["get"])
     def deliveries(self, request):
-        rows = ReminderDelivery.objects.filter(user=request.user).order_by("-created_at")[:30]
+        rows = ReminderDelivery.objects.filter(user=request.user).order_by(
+            "-created_at"
+        )[:30]
         return Response(
             [
                 {
@@ -281,7 +310,9 @@ class ReminderViewSet(ArchivableMixin, OwnedViewSet):
 def calendar_feed(request):
     if request.method == "POST":
         token = ics.issue_feed(request.user)
-        return Response({"active": True, "path": f"/api/v1/calendar/{token}.ics"}, status=201)
+        return Response(
+            {"active": True, "path": f"/api/v1/calendar/{token}.ics"}, status=201
+        )
     if request.method == "DELETE":
         ics.revoke_feed(request.user)
         return Response({"active": False})
@@ -295,8 +326,9 @@ def calendar_ics(request, token):
     user = ics.user_for_token(token)
     if user is None:
         return HttpResponse("Not found", status=404, content_type="text/plain")
-    response = HttpResponse(ics.build_feed(user), content_type="text/calendar; charset=utf-8")
+    response = HttpResponse(
+        ics.build_feed(user), content_type="text/calendar; charset=utf-8"
+    )
     response["Cache-Control"] = "private, max-age=900"
     response["Content-Disposition"] = 'inline; filename="charityos.ics"'
     return response
-

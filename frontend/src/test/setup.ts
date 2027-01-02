@@ -14,6 +14,7 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   window.location.hash = "";
   localStorage.clear();
+  sessionStorage.clear();
   Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
 });
 

@@ -27,7 +27,8 @@ import { TasksScreen } from "../features/tasks/TasksScreen";
 import { TodayScreen } from "../features/today/TodayScreen";
 import { VisionScreen } from "../features/vision/VisionScreen";
 import { WellbeingScreen } from "../features/wellbeing/WellbeingScreen";
-import { ApiError, api, onSessionEnded, post } from "../lib/api";
+import { ApiError, api, flushOfflineQueue, onSessionEnded, post } from "../lib/api";
+import { pendingCount } from "../lib/offlineQueue";
 import { useOnline } from "../lib/pwa";
 import { useReminders } from "../lib/reminders";
 import { addDays, todayIn } from "../lib/time";
@@ -248,6 +249,25 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
     };
   }, []);
 
+  // Replay writes that were queued while this device was offline.
+  useEffect(() => {
+    const sync = () => {
+      if (!navigator.onLine) return;
+      flushOfflineQueue()
+        .then((result) => {
+          if (result.synced) {
+            toast(result.synced === 1 ? "Synced 1 offline change" : `Synced ${result.synced} offline changes`, "success");
+            setDataVersion((value) => value + 1);
+          }
+          if (result.conflicts) toast("Some offline changes conflicted with the server. Review them and save again.", "error");
+        })
+        .catch(() => undefined);
+    };
+    sync();
+    window.addEventListener("online", sync);
+    return () => window.removeEventListener("online", sync);
+  }, [toast]);
+
   // Shortcut from the manifest: /#/today?add=1 opens quick add.
   useEffect(() => {
     if (route.params.get("add") === "1") {
@@ -328,7 +348,13 @@ function Shell({ user, setUser }: { user: User; setUser: (user: User | null) => 
         <a className="skip-link" href="#main">Skip to content</a>
         {!online && (
           <div className="offline-banner" role="status">
-            <Icon name="offline" size={18} /> Offline. You can look around; changes need a connection.
+            <Icon name="offline" size={18} /> Offline. JSON changes are kept on this device and sync when you reconnect.
+            {pendingCount() ? ` ${pendingCount()} waiting.` : ""}
+          </div>
+        )}
+        {online && pendingCount() > 0 && (
+          <div className="offline-banner" role="status">
+            Syncing {pendingCount()} offline {pendingCount() === 1 ? "change" : "changes"}…
           </div>
         )}
         <main id="main" className="content" tabIndex={-1}>

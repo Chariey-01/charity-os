@@ -124,7 +124,9 @@ def current_streak(habit, logs, *, today):
 def logs_for(habit_ids, start, end):
     """{habit_id: {date: value}} for the habits and dates."""
     found = {}
-    for log in HabitLog.objects.filter(habit_id__in=habit_ids, local_date__range=(start, end)):
+    for log in HabitLog.objects.filter(
+        habit_id__in=habit_ids, local_date__range=(start, end)
+    ):
         found.setdefault(log.habit_id, {})[log.local_date] = log.value
     return found
 
@@ -135,7 +137,9 @@ def log_habit(*, user, habit, local_date, value, note="", today):
     if habit.user_id != user.id:
         raise ValidationError({"habit": "Choose one of your own habits."})
     if local_date > today:
-        raise ValidationError({"local_date": "You can log today or earlier, not the future."})
+        raise ValidationError(
+            {"local_date": "You can log today or earlier, not the future."}
+        )
     if local_date < habit.start_date:
         raise ValidationError({"local_date": "This is before the habit started."})
     if value is None:
@@ -173,7 +177,9 @@ def set_paused(*, user, habit, paused, today):
 
 
 @transaction.atomic
-def log_reading(*, user, item, local_date, pages=0, minutes=0, to_page=None, note="", today):
+def log_reading(
+    *, user, item, local_date, pages=0, minutes=0, to_page=None, note="", today
+):
     item = ReadingItem.objects.select_for_update().get(pk=item.pk, user=user)
     if local_date > today:
         raise ValidationError({"local_date": "You can log today or earlier."})
@@ -182,11 +188,15 @@ def log_reading(*, user, item, local_date, pages=0, minutes=0, to_page=None, not
     if to_page is not None:
         to_page = int(to_page)
         if item.total_pages and to_page > item.total_pages:
-            raise ValidationError({"to_page": f"This book has {item.total_pages} pages."})
+            raise ValidationError(
+                {"to_page": f"This book has {item.total_pages} pages."}
+            )
         if to_page > item.current_page and not pages:
             pages = to_page - item.current_page
     if pages < 0 or minutes < 0 or minutes > 1440:
-        raise ValidationError({"pages": "Use pages and minutes of 0 or more (at most a day)."})
+        raise ValidationError(
+            {"pages": "Use pages and minutes of 0 or more (at most a day)."}
+        )
     if not pages and not minutes and not (note or "").strip():
         raise ValidationError({"pages": "Log pages, minutes or a note."})
     log = ReadingLog.objects.create(
@@ -204,7 +214,9 @@ def log_reading(*, user, item, local_date, pages=0, minutes=0, to_page=None, not
         changed.append("current_page")
     elif pages and to_page is None:
         new_page = item.current_page + pages
-        item.current_page = min(new_page, item.total_pages) if item.total_pages else new_page
+        item.current_page = (
+            min(new_page, item.total_pages) if item.total_pages else new_page
+        )
         changed.append("current_page")
     if item.status == ReadingItem.Status.WANT:
         item.status = ReadingItem.Status.READING

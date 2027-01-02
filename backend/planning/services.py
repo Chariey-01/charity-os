@@ -157,7 +157,10 @@ def transition_task(*, user, task, target, reason=""):
             else None
         )
         if task.project_id:
-            snapshot["project"] = {"id": str(task.project_id), "name": task.project.name}
+            snapshot["project"] = {
+                "id": str(task.project_id),
+                "name": task.project.name,
+            }
         if task.goal_id:
             snapshot["goal"] = {"id": str(task.goal_id), "title": task.goal.title}
     if reason.strip():

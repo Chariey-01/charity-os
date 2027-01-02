@@ -10,7 +10,7 @@ function lastHeaders(fetchMock: ReturnType<typeof vi.fn>) {
 describe("post", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("sends an Idempotency-Key only when one is given", async () => {
+  it("sends an Idempotency-Key, generating one when the caller omits it", async () => {
     const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
     vi.stubGlobal("fetch", fetchMock);
 
@@ -19,7 +19,8 @@ describe("post", () => {
     expect(lastHeaders(fetchMock)["Content-Type"]).toBe("application/json");
 
     await post("/evidence", { kind: "note" });
-    expect(lastHeaders(fetchMock)).not.toHaveProperty("Idempotency-Key");
+    expect(lastHeaders(fetchMock)["Idempotency-Key"]).toBeTruthy();
+    expect(lastHeaders(fetchMock)["Idempotency-Key"]).not.toBe("action-1");
   });
 });
 

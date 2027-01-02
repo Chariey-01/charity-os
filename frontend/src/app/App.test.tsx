@@ -101,11 +101,11 @@ test("renders nested roadmap and next actions", async () => {
   expect(within(dialog).getByLabelText("Title", { exact: true })).toHaveValue("Union types");
 });
 
-test("offline banner appears and saving is disabled", async () => {
+test("offline banner appears and schedule saving stays disabled", async () => {
   Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
   mockApi();
   render(<App />);
-  expect(await screen.findByText(/Offline\. You can look around/)).toBeInTheDocument();
+  expect(await screen.findByText(/Offline\. JSON changes are kept on this device/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Quick add activity" }));
   const dialog = await screen.findByRole("dialog", { name: "Quick add" });
   expect(within(dialog).getByRole("button", { name: /Offline/ })).toBeDisabled();
